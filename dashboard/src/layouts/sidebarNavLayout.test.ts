@@ -26,7 +26,10 @@ const limitedUser = {
 } as OctopUser;
 
 function catalog() {
-  return buildNavSections(adminUser, { mobileEnabled: true });
+  return buildNavSections(adminUser, {
+    mobileEnabled: true,
+    knowledgeBasesEnabled: true,
+  });
 }
 
 describe("sidebarNavLayout", () => {
@@ -72,6 +75,7 @@ describe("sidebarNavLayout", () => {
     expect(applied[1]?.title).toBe("配置");
     expect(applied[1]?.items.map((item) => item.key)).toEqual([
       "personalization",
+      "knowledge-bases",
     ]);
     expect(applied[2]?.groupKey).toBe("nav.control");
   });
@@ -142,6 +146,58 @@ describe("sidebarNavLayout", () => {
     expect(
       visibleEditorGroups(editor, sections).map((group) => group.id),
     ).toEqual(["c_aabbccdd"]);
+  });
+
+  it("restores knowledge-bases to the default settings slot when a layout omitted it", () => {
+    const sections = catalog();
+    const layout = {
+      groups: [{ id: "settings" }],
+      items: [{ key: "chat" }, { key: "personalization", group: "settings" }],
+    };
+    const editor = editorFromCatalog(sections, layout);
+    expect(editor.hidden).not.toContain("knowledge-bases");
+    expect(editor.itemsByGroup.settings).toContain("knowledge-bases");
+    const keys = sectionsFromLayout(sections, layout).flatMap((section) =>
+      section.items.map((item) => item.key),
+    );
+    expect(keys).toContain("knowledge-bases");
+  });
+
+  it("keeps an explicitly hidden knowledge-bases item hidden", () => {
+    const editor = editorFromCatalog(catalog(), {
+      groups: [{ id: "settings" }],
+      items: [{ key: "knowledge-bases", hidden: true }],
+    });
+    expect(editor.hidden).toContain("knowledge-bases");
+    expect(editor.itemsByGroup.settings ?? []).not.toContain("knowledge-bases");
+  });
+
+  it("cannot revive knowledge-bases from a saved layout when the entry is off", () => {
+    const sections = buildNavSections(adminUser, {
+      mobileEnabled: true,
+      knowledgeBasesEnabled: false,
+    });
+    const applied = sectionsFromLayout(sections, {
+      groups: [{ id: "settings" }],
+      items: [
+        { key: "chat" },
+        { key: "knowledge-bases", group: "settings" },
+        { key: "personalization", group: "settings" },
+      ],
+    });
+    const keys = applied.flatMap((section) =>
+      section.items.map((item) => item.key),
+    );
+    expect(keys).not.toContain("knowledge-bases");
+    const editor = editorFromCatalog(sections, {
+      groups: [{ id: "settings" }],
+      items: [{ key: "knowledge-bases", group: "settings" }],
+    });
+    expect(editor.ungrouped).not.toContain("knowledge-bases");
+    expect(Object.values(editor.itemsByGroup).flat()).not.toContain(
+      "knowledge-bases",
+    );
+    expect(editor.hidden).not.toContain("knowledge-bases");
   });
 
   it("keeps a new empty group only in the editor", () => {

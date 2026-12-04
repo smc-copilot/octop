@@ -24,7 +24,10 @@ describe("sidebarNav", () => {
   });
 
   it("places grouped keys only under sections with groupKey", () => {
-    const sections = buildNavSections(adminUser, { mobileEnabled: true });
+    const sections = buildNavSections(adminUser, {
+      mobileEnabled: true,
+      knowledgeBasesEnabled: true,
+    });
     const flatKeys = new Set(
       sections
         .filter((s) => !s.groupKey)
@@ -45,17 +48,43 @@ describe("sidebarNav", () => {
   });
 
   it("covers every catalog key from the admin nav", () => {
-    const keys = buildNavSections(adminUser, { mobileEnabled: true }).flatMap(
-      (section) => section.items.map((item) => item.key),
-    );
+    const keys = buildNavSections(adminUser, {
+      mobileEnabled: true,
+      knowledgeBasesEnabled: true,
+    }).flatMap((section) => section.items.map((item) => item.key));
     expect(new Set(keys)).toEqual(new Set(SIDEBAR_NAV_KEYS));
-    const grouped = buildNavSections(adminUser, { mobileEnabled: true }).filter(
-      (section) => section.id,
-    );
+    const grouped = buildNavSections(adminUser, {
+      mobileEnabled: true,
+      knowledgeBasesEnabled: true,
+    }).filter((section) => section.id);
     expect(grouped.map((section) => section.id)).toEqual([
       "settings",
       "control",
       "admin",
     ]);
+  });
+
+  it("keeps knowledge-bases out of the catalog until WeKnora is configured", () => {
+    const withoutConfig = buildNavSections(adminUser, {
+      mobileEnabled: true,
+    }).flatMap((section) => section.items.map((item) => item.key));
+    expect(withoutConfig).not.toContain("knowledge-bases");
+
+    const limited = {
+      id: 2,
+      username: "ada",
+      role: "user",
+      permissions: ["knowledge_bases"],
+    } as OctopUser;
+    const keys = buildNavSections(limited, {
+      knowledgeBasesEnabled: true,
+    }).flatMap((section) => section.items.map((item) => item.key));
+    expect(keys).toContain("knowledge-bases");
+
+    const hiddenForNoPerm = buildNavSections(
+      { ...limited, permissions: [] },
+      { knowledgeBasesEnabled: true },
+    ).flatMap((section) => section.items.map((item) => item.key));
+    expect(hiddenForNoPerm).not.toContain("knowledge-bases");
   });
 });

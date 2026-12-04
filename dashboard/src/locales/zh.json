@@ -454,6 +454,10 @@
   "knowledgeBases": {
     "title": "知识库",
     "subtitle": "上传文档建立索引，在对话中检索引用，也可共享给同实例用户",
+    "embedLoading": "正在加载知识库…",
+    "embedReload": "重新加载",
+    "embedOpenNewTab": "新标签页打开",
+    "embedIframeTitle": "WeKnora 知识库",
     "featureTitle": "启用知识库",
     "settingsTitle": "知识库设置",
     "settingsLead": "实例级开关。启用后需配置向量模型；关闭后全实例不可使用知识库。",

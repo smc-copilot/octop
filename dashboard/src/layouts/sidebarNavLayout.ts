@@ -42,6 +42,14 @@ const BUILTIN_ID_BY_LABEL: Record<string, string> = {
 
 const NAV_KEY_SET = new Set<string>(SIDEBAR_NAV_KEYS);
 
+/**
+ * Catalog keys omitted from a saved layout normally go to Hidden (new
+ * product items). Knowledge-bases is gated by enterprise config, so a
+ * layout saved while the entry was off must not park it in Hidden —
+ * restore the stock slot when the entry returns.
+ */
+const RESTORE_DEFAULT_SLOT_WHEN_MISSING = new Set(["knowledge-bases"]);
+
 export function catalogItems(sections: NavSection[]): Map<string, NavItem> {
   const items = new Map<string, NavItem>();
   for (const section of sections) {
@@ -114,9 +122,37 @@ export function editorFromCatalog(
     }
   }
   for (const key of defaultKeyOrder(base)) {
-    if (!seen.has(key)) hidden.push(key);
+    if (seen.has(key)) continue;
+    if (RESTORE_DEFAULT_SLOT_WHEN_MISSING.has(key)) {
+      placeMissingAtDefaultSlot(key, base, ungrouped, itemsByGroup, groupIds);
+      continue;
+    }
+    hidden.push(key);
   }
   return { groups, ungrouped, itemsByGroup, hidden };
+}
+
+function placeMissingAtDefaultSlot(
+  key: string,
+  base: SidebarNavEditorState,
+  ungrouped: string[],
+  itemsByGroup: Record<string, string[]>,
+  groupIds: Set<string>,
+): void {
+  if (base.ungrouped.includes(key)) {
+    ungrouped.push(key);
+    return;
+  }
+  for (const group of base.groups) {
+    if (!(base.itemsByGroup[group.id] ?? []).includes(key)) continue;
+    if (groupIds.has(group.id)) {
+      itemsByGroup[group.id].push(key);
+    } else {
+      ungrouped.push(key);
+    }
+    return;
+  }
+  ungrouped.push(key);
 }
 
 /**

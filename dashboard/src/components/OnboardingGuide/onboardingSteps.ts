@@ -26,6 +26,7 @@ export interface OnboardingStep {
  */
 export function buildOnboardingSteps(
   user: PermissionHolder | null | undefined,
+  opts?: { knowledgeBasesEnabled?: boolean },
 ): OnboardingStep[] {
   const steps: OnboardingStep[] = [
     { key: "chat", path: "/chat", navKey: "chat", variant: "default" },
@@ -56,7 +57,10 @@ export function buildOnboardingSteps(
       variant: "default",
     });
   }
-  if (navAllowed(user, "knowledge-bases")) {
+  if (
+    navAllowed(user, "knowledge-bases") &&
+    opts?.knowledgeBasesEnabled !== false
+  ) {
     steps.push({
       key: "knowledgeBases",
       path: "/knowledge-bases",

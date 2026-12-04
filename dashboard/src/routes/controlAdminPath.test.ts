@@ -6,7 +6,12 @@ import {
   pathPermissionKeys,
   PERM,
 } from "../utils/permissions";
-import { isWorkbenchPath, resolveSelectedKey, routeConfigs } from "./index";
+import {
+  FULLSCREEN_PATHS,
+  isWorkbenchPath,
+  resolveSelectedKey,
+  routeConfigs,
+} from "./index";
 
 describe("pathPermissionKeys", () => {
   it("matches workbench and legacy aliases", () => {
@@ -144,6 +149,27 @@ describe("pathPermissionKeys", () => {
         "/admin/advanced",
       ),
     ).toBe(false);
+  });
+});
+
+describe("knowledge-bases enterprise route", () => {
+  it("fills the content area and stays behind the existing permission keys", () => {
+    expect(FULLSCREEN_PATHS.has("/knowledge-bases")).toBe(true);
+    expect(pathPermissionKeys("/knowledge-bases")).toEqual([
+      ...PERM.knowledgeBasesPage,
+    ]);
+    expect(routeConfigs.some((rc) => rc.path === "/knowledge-bases")).toBe(
+      true,
+    );
+    expect(
+      canAccessPath({ role: "user", permissions: [] }, "/knowledge-bases"),
+    ).toBe(false);
+    expect(
+      canAccessPath(
+        { role: "user", permissions: ["knowledge_bases"] },
+        "/knowledge-bases",
+      ),
+    ).toBe(true);
   });
 });
 

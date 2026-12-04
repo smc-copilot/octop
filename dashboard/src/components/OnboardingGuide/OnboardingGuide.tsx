@@ -27,6 +27,7 @@ import cx from "classnames";
 import { preferencesApi } from "../../api/modules/preferences";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { useEnterpriseUiConfig } from "../../enterpriseUi/EnterpriseUiConfigContext";
 import { navAllowed } from "../../utils/permissions";
 import { publicUrl } from "../../utils/publicUrl";
 import {
@@ -89,7 +90,11 @@ export default function OnboardingGuide({
   const isMobile = useIsMobile();
   const { token } = theme.useToken();
   const user = useCurrentUser();
-  const steps = useMemo(() => buildOnboardingSteps(user), [user]);
+  const { knowledgeBasesEnabled } = useEnterpriseUiConfig();
+  const steps = useMemo(
+    () => buildOnboardingSteps(user, { knowledgeBasesEnabled }),
+    [user, knowledgeBasesEnabled],
+  );
   const [phase, setPhase] = useState<Phase>("intro");
   const [current, setCurrent] = useState(0);
   // True once the wrap-up modal has finished opening.

@@ -149,7 +149,7 @@ export function isGroupedNavKey(key: string): boolean {
 
 export function buildNavSections(
   user: OctopUser | null,
-  opts?: { mobileEnabled?: boolean },
+  opts?: { mobileEnabled?: boolean; knowledgeBasesEnabled?: boolean },
 ): NavSection[] {
   const topItems: NavItem[] = [
     {
@@ -218,7 +218,10 @@ export function buildNavSections(
       labelKey: "nav.skillPackages",
     });
   }
-  if (navAllowed(user, "knowledge-bases")) {
+  if (
+    navAllowed(user, "knowledge-bases") &&
+    opts?.knowledgeBasesEnabled === true
+  ) {
     settingsItems.push({
       key: "knowledge-bases",
       path: "/knowledge-bases",

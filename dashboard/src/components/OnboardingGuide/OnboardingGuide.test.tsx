@@ -22,6 +22,13 @@ vi.mock("../../hooks/useCurrentUser", () => ({
 vi.mock("../../hooks/useIsMobile", () => ({
   useIsMobile: () => false,
 }));
+vi.mock("../../enterpriseUi/EnterpriseUiConfigContext", () => ({
+  useEnterpriseUiConfig: () => ({
+    status: "ready",
+    embedUrl: "http://kb.example.com/platform/knowledge-bases",
+    knowledgeBasesEnabled: true,
+  }),
+}));
 
 import OnboardingGuide from "./OnboardingGuide";
 

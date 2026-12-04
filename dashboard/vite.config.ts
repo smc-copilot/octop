@@ -188,6 +188,9 @@ export default defineConfig(({ mode }) => {
             "assets/vendor-*.js",
             "assets/*.{css,woff2}",
           ],
+          // Instance-private embed URL. Must stay off precache / SW offline
+          // cache so a daily JSON publish is visible after a normal refresh.
+          globIgnores: ["**/node_modules/**/*", "**/enterprise-ui/**"],
           // vendor-antd (incl. the ColorPicker color engine) exceeds the
           // 2 MiB workbox default; raise the precache limit so it stays
           // offline-available instead of silently skipped.
