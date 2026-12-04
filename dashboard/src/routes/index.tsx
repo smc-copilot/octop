@@ -6,7 +6,7 @@ const ExpertsPage = lazy(() => import("../pages/Experts"));
 const CronJobsPage = lazy(() => import("../pages/Control/CronJobs"));
 const ConnectorsPage = lazy(() => import("../pages/Agent/Connectors"));
 const SkillPackagesPage = lazy(() => import("../pages/SkillPackages"));
-const KnowledgeBasesPage = lazy(() => import("../pages/KnowledgeBases"));
+const KnowledgeBasesPage = lazy(() => import("../pages/WeKnoraEmbed"));
 const BridgePage = lazy(() => import("../pages/Settings/Bridge"));
 const PersonalizationPage = lazy(
   () => import("../pages/Agent/Personalization"),
@@ -104,6 +104,7 @@ export const FULLSCREEN_PATHS = new Set([
   "/workbench/browser",
   "/workbench/cloud",
   "/chat",
+  "/knowledge-bases",
   "/remote-desktop",
   "/remote-desktop/desktop",
   "/remote-desktop/phone",

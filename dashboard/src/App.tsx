@@ -19,6 +19,7 @@ import OidcComplete from "./pages/Login/OidcComplete";
 import SetupPage from "./pages/Setup";
 import InvitePage from "./pages/Invite";
 import AuthGuard from "./components/AuthGuard";
+import { EnterpriseUiConfigProvider } from "./enterpriseUi/EnterpriseUiConfigContext";
 import PwaUpdatePrompt from "./components/PwaUpdatePrompt";
 import DesktopWindowDragBand from "./components/DesktopWindowDragBand";
 import WindowsAppMenu from "./components/WindowsAppMenu";
@@ -147,13 +148,15 @@ function ThemedApp() {
               path="/*"
               element={
                 <AuthGuard>
-                  <AgentProvider>
-                    <LayoutModeProvider>
-                      <VoiceOutputProvider>
-                        <MainLayout />
-                      </VoiceOutputProvider>
-                    </LayoutModeProvider>
-                  </AgentProvider>
+                  <EnterpriseUiConfigProvider>
+                    <AgentProvider>
+                      <LayoutModeProvider>
+                        <VoiceOutputProvider>
+                          <MainLayout />
+                        </VoiceOutputProvider>
+                      </LayoutModeProvider>
+                    </AgentProvider>
+                  </EnterpriseUiConfigProvider>
                 </AuthGuard>
               }
             />

@@ -31,6 +31,7 @@ import {
   railShortcutLabel,
 } from "../utils/railShortcuts";
 import { preferencesApi } from "../api/modules/preferences";
+import { useEnterpriseUiConfig } from "../enterpriseUi/EnterpriseUiConfigContext";
 import { publicUrl } from "../utils/publicUrl";
 import {
   COLLAPSED_WIDTH,
@@ -432,9 +433,10 @@ export default function Sidebar({
   const [chatSidebarOpen, setChatSidebarOpen] = useChatSidebarOpen();
   const showChatRailToggle = !isMinimal;
   const chatRailOpen = showChatRailToggle && onChatPath && chatSidebarOpen;
+  const { knowledgeBasesEnabled } = useEnterpriseUiConfig();
   const catalog = useMemo(
-    () => buildNavSections(user, { mobileEnabled }),
-    [user, mobileEnabled],
+    () => buildNavSections(user, { mobileEnabled, knowledgeBasesEnabled }),
+    [user, mobileEnabled, knowledgeBasesEnabled],
   );
   const [savedLayout, setSavedLayout] = useState<SidebarNavLayout | null>(null);
   const [customizerOpen, setCustomizerOpen] = useState(false);

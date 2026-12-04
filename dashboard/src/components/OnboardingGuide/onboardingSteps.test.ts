@@ -61,4 +61,13 @@ describe("buildOnboardingSteps", () => {
     });
     expect(keys(steps)).toEqual(["chat", "models", "knowledgeBases"]);
   });
+
+  it("omits knowledge bases when the instance has no WeKnora embed URL", () => {
+    const steps = buildOnboardingSteps(
+      { role: "admin", permissions: [] },
+      { knowledgeBasesEnabled: false },
+    );
+    expect(keys(steps)).not.toContain("knowledgeBases");
+    expect(steps.map((s) => s.navKey)).not.toContain("knowledge-bases");
+  });
 });

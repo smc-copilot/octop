@@ -26,7 +26,10 @@ const limitedUser = {
 } as OctopUser;
 
 function catalog() {
-  return buildNavSections(adminUser, { mobileEnabled: true });
+  return buildNavSections(adminUser, {
+    mobileEnabled: true,
+    knowledgeBasesEnabled: true,
+  });
 }
 
 describe("sidebarNavLayout", () => {
@@ -142,6 +145,34 @@ describe("sidebarNavLayout", () => {
     expect(
       visibleEditorGroups(editor, sections).map((group) => group.id),
     ).toEqual(["c_aabbccdd"]);
+  });
+
+  it("cannot revive knowledge-bases from a saved layout when the entry is off", () => {
+    const sections = buildNavSections(adminUser, {
+      mobileEnabled: true,
+      knowledgeBasesEnabled: false,
+    });
+    const applied = sectionsFromLayout(sections, {
+      groups: [{ id: "settings" }],
+      items: [
+        { key: "chat" },
+        { key: "knowledge-bases", group: "settings" },
+        { key: "personalization", group: "settings" },
+      ],
+    });
+    const keys = applied.flatMap((section) =>
+      section.items.map((item) => item.key),
+    );
+    expect(keys).not.toContain("knowledge-bases");
+    const editor = editorFromCatalog(sections, {
+      groups: [{ id: "settings" }],
+      items: [{ key: "knowledge-bases", group: "settings" }],
+    });
+    expect(editor.ungrouped).not.toContain("knowledge-bases");
+    expect(Object.values(editor.itemsByGroup).flat()).not.toContain(
+      "knowledge-bases",
+    );
+    expect(editor.hidden).not.toContain("knowledge-bases");
   });
 
   it("keeps a new empty group only in the editor", () => {
