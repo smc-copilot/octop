@@ -25,6 +25,9 @@ from urllib.parse import urlsplit
 VARIABLE = "OCTOP_WEKNORA_EMBED_URL"
 CONFIG_RELATIVE = Path("enterprise-ui") / "config.json"
 REFUSED_ENV_NAME = "env"
+# World-readable so the Octop service user can serve the overlay JSON.
+# mkstemp defaults to 0600, which would 403 the browser fetch.
+CONFIG_FILE_MODE = 0o644
 
 UrlOpen = Callable[..., Any]
 
@@ -34,8 +37,18 @@ class PublishError(RuntimeError):
 
 
 def _unquote(value: str) -> str:
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-        return value[1:-1]
+    value = value.strip()
+    if not value:
+        return value
+    if value[0] in {"'", '"'}:
+        quote = value[0]
+        end = value.find(quote, 1)
+        if end != -1:
+            return value[1:end]
+        return value[1:]
+    hash_at = value.find(" #")
+    if hash_at != -1:
+        return value[:hash_at].rstrip()
     return value
 
 
@@ -68,6 +81,8 @@ def classify_embed_url(raw: str | None) -> tuple[str | None, str | None]:
     trimmed = raw.strip()
     if not trimmed:
         return None, None
+    if any(ch.isspace() for ch in trimmed):
+        return None, "invalid_url"
     try:
         parts = urlsplit(trimmed)
     except ValueError:
@@ -100,6 +115,8 @@ def write_config_atomic(path: Path, embed_url: str | None) -> None:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
+        if os.name == "posix":
+            os.chmod(tmp_name, CONFIG_FILE_MODE)
         os.replace(tmp_name, path)
     except Exception:
         with suppress(OSError):

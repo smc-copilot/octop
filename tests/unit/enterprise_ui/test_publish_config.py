@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,58 @@ def test_publish_writes_url_atomically(tmp_path: Path) -> None:
     }
     leftover = list((dashboard / "enterprise-ui").glob(".config.json.*"))
     assert leftover == []
+
+
+def test_parse_ui_env_strips_unquoted_inline_comments() -> None:
+    text = "OCTOP_WEKNORA_EMBED_URL=http://kb.example.com/kb # comment\nOTHER=1\n"
+    assert mod.parse_ui_env(text) == "http://kb.example.com/kb"
+
+
+def test_parse_ui_env_keeps_quoted_value_and_drops_trailing_comment() -> None:
+    text = 'OCTOP_WEKNORA_EMBED_URL="https://kb.example.com/kb" # later\n'
+    assert mod.parse_ui_env(text) == "https://kb.example.com/kb"
+
+
+def test_publish_strips_inline_comment_and_enables(tmp_path: Path) -> None:
+    env_path = tmp_path / "ui.env"
+    env_path.write_text(
+        "OCTOP_WEKNORA_EMBED_URL=https://kb.example.com/kb # ops note\n",
+        encoding="utf-8",
+    )
+    dashboard = tmp_path / "dashboard"
+    result = mod.publish(instance="sales", env_path=env_path, dashboard_dir=dashboard)
+    assert result["config_error"] is None
+    assert result["weknoraEmbedUrl"] == "https://kb.example.com/kb"
+    payload = json.loads((dashboard / "enterprise-ui" / "config.json").read_text(encoding="utf-8"))
+    assert payload == {"weknoraEmbedUrl": "https://kb.example.com/kb"}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "http://kb.example.com/kb # leftover",
+        "http://kb.example.com/path with spaces",
+        "http://kb.example.com/kb\tfoo",
+    ],
+)
+def test_classify_embed_url_rejects_remaining_whitespace(raw: str) -> None:
+    assert mod.classify_embed_url(raw) == (None, "invalid_url")
+
+
+posix_only = pytest.mark.skipif(os.name != "posix", reason="chmod bits are POSIX")
+
+
+@posix_only
+def test_published_config_is_world_readable(tmp_path: Path) -> None:
+    env_path = tmp_path / "ui.env"
+    env_path.write_text(
+        "OCTOP_WEKNORA_EMBED_URL=https://kb.example.com/kb\n",
+        encoding="utf-8",
+    )
+    dashboard = tmp_path / "dashboard"
+    mod.publish(instance="sales", env_path=env_path, dashboard_dir=dashboard)
+    dest = dashboard / "enterprise-ui" / "config.json"
+    assert dest.stat().st_mode & 0o777 == 0o644
 
 
 def test_missing_or_empty_env_publishes_null(tmp_path: Path) -> None:

@@ -29,6 +29,12 @@ describe("parseWeknoraEmbedUrl", () => {
     ).toBeNull();
     expect(parseWeknoraEmbedUrl("http://kb.example.com:999999/kb")).toBeNull();
     expect(parseWeknoraEmbedUrl("javascript:alert(1)")).toBeNull();
+    expect(
+      parseWeknoraEmbedUrl("http://kb.example.com/kb # comment"),
+    ).toBeNull();
+    expect(
+      parseWeknoraEmbedUrl("http://kb.example.com/path with spaces"),
+    ).toBeNull();
   });
 });
 

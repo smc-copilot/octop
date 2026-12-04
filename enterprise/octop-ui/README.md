@@ -12,6 +12,7 @@
 
 - 启用：`{"weknoraEmbedUrl":"https://…"}`
 - 关闭：`{"weknoraEmbedUrl":null}`
+- 发布文件模式 0644（服务用户须可读；不要保持 mkstemp 的 0600）
 - Octop 进程不新增环境变量，也不读取或发布 `OCTOP_HOME/env`
 
 ## 前端适配清单（本分支）

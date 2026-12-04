@@ -75,6 +75,7 @@ describe("sidebarNavLayout", () => {
     expect(applied[1]?.title).toBe("配置");
     expect(applied[1]?.items.map((item) => item.key)).toEqual([
       "personalization",
+      "knowledge-bases",
     ]);
     expect(applied[2]?.groupKey).toBe("nav.control");
   });
@@ -145,6 +146,30 @@ describe("sidebarNavLayout", () => {
     expect(
       visibleEditorGroups(editor, sections).map((group) => group.id),
     ).toEqual(["c_aabbccdd"]);
+  });
+
+  it("restores knowledge-bases to the default settings slot when a layout omitted it", () => {
+    const sections = catalog();
+    const layout = {
+      groups: [{ id: "settings" }],
+      items: [{ key: "chat" }, { key: "personalization", group: "settings" }],
+    };
+    const editor = editorFromCatalog(sections, layout);
+    expect(editor.hidden).not.toContain("knowledge-bases");
+    expect(editor.itemsByGroup.settings).toContain("knowledge-bases");
+    const keys = sectionsFromLayout(sections, layout).flatMap((section) =>
+      section.items.map((item) => item.key),
+    );
+    expect(keys).toContain("knowledge-bases");
+  });
+
+  it("keeps an explicitly hidden knowledge-bases item hidden", () => {
+    const editor = editorFromCatalog(catalog(), {
+      groups: [{ id: "settings" }],
+      items: [{ key: "knowledge-bases", hidden: true }],
+    });
+    expect(editor.hidden).toContain("knowledge-bases");
+    expect(editor.itemsByGroup.settings ?? []).not.toContain("knowledge-bases");
   });
 
   it("cannot revive knowledge-bases from a saved layout when the entry is off", () => {
