@@ -107,7 +107,7 @@ def test_migration_007_backfills_profile_columns(tmp_path: Path) -> None:
                         "color": "#6366f1",
                         "skill_package_ids": ["PACK01"],
                         "published_expert_id": "pub1",
-                        "welcome_message": {"zh": "å—¨", "en": "Hi"},
+                        "welcome_message": {"zh": "å—?, "en": "Hi"},
                         "backend": {"type": "local_shell"},
                     }
                 ),
@@ -119,14 +119,14 @@ def test_migration_007_backfills_profile_columns(tmp_path: Path) -> None:
     with pool.connect() as conn:
         version = conn.execute("SELECT version FROM _schema_version").fetchone()[0]
         row = conn.execute("SELECT * FROM agents WHERE agent_id = ?", ("ag1",)).fetchone()
-    assert version == 26
+    assert version == 27
     assert row["template_name"] == "general-assistant"
     assert row["icon_name"] == "zap"
     assert row["icon_url"] == "https://cdn.example.com/a.png"
     assert row["color"] == "#6366f1"
     assert json.loads(row["skill_package_ids"]) == ["PACK01"]
     assert row["published_expert_id"] == "pub1"
-    assert row["welcome_message"] == "å—¨"
+    assert row["welcome_message"] == "å—?
     cfg = json.loads(row["config_json"])
     assert "expert_id" not in cfg
     assert "icon_name" not in cfg

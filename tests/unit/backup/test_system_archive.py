@@ -167,7 +167,7 @@ def test_backup_packs_config_workspace_dir(layout: PathLayout, tmp_path: Path) -
 
 
 def test_backup_skips_unwritable_workspace_dir(layout: PathLayout, tmp_path: Path) -> None:
-    """Stale host paths (e.g. former /root/.octop/agents/â€¦) must not abort backup."""
+    """Stale host paths (e.g. former /root/.octop/agents/â€? must not abort backup."""
     pool = SqlitePool(layout.db)
     run_migrations(pool)
     reachable = layout.ensure_agent_workspace("ok01")
@@ -934,14 +934,14 @@ def test_migration_restore_preserves_current_users_and_imported_agents(
     """Restoring a LightClaw backup writes back current users without CASCADE-deleting agents.
 
     Regression guard: with ``PRAGMA foreign_keys = ON`` a bare
-    ``DELETE FROM users`` cascades to agents, sessions, threads, â€¦ and wipes
+    ``DELETE FROM users`` cascades to agents, sessions, threads, â€?and wipes
     the data that was just restored from the backup.  The upsert+prune strategy
     must not trigger that cascade.
 
     After restore the expected state is:
     - agents from the backup (``agent-lc``) are present.
     - users table contains only the *current instance* users (``octop_admin``).
-    - the LightClaw user (``lc_user``) is gone â€” replaced by the current users.
+    - the LightClaw user (``lc_user``) is gone â€?replaced by the current users.
     - JWT secret from the *current* instance is kept (session continuity).
     """
     # --- source: simulate a LightClaw migration export with one agent ---
@@ -983,7 +983,7 @@ def test_migration_restore_preserves_current_users_and_imported_agents(
         row = conn.execute(
             "SELECT password_hash FROM users WHERE username = ?", ("octop_admin",)
         ).fetchone()
-        assert row is not None, "octop_admin was deleted â€” users not preserved"
+        assert row is not None, "octop_admin was deleted â€?users not preserved"
         assert row[0] == "admin_hash"
 
         # JWT secret from the current instance must survive (not the foreign backup's).
@@ -997,7 +997,7 @@ def test_migration_restore_preserves_current_users_and_imported_agents(
             "SELECT agent_id, user_id FROM agents WHERE agent_id = ?", ("agent-lc",)
         ).fetchone()
         assert agent_row is not None, (
-            "agent-lc was deleted â€” upsert strategy triggered CASCADE on agents"
+            "agent-lc was deleted â€?upsert strategy triggered CASCADE on agents"
         )
         admin_id = conn.execute(
             "SELECT id FROM users WHERE username = ?", ("octop_admin",)
@@ -1105,7 +1105,7 @@ def test_migration_restore_via_none_autodetect(tmp_path: Path) -> None:
             ("local_admin", "lhash", "admin", 3),
         )
 
-    # preserve_users=None â€” should auto-detect and preserve
+    # preserve_users=None â€?should auto-detect and preserve
     result = restore_system_backup(
         migration_archive,
         paths=tgt_layout,
@@ -1178,7 +1178,7 @@ def test_restore_repairs_old_physical_schema_with_current_watermark(tmp_path: Pa
             "SELECT instance_id, shared FROM connectors WHERE instance_id = 'instance-1'"
         ).fetchone()
 
-    assert result["schema_version"] == 26
+    assert result["schema_version"] == 27
     assert "shared" in columns
     assert connector is not None
     assert connector["shared"] == 0
@@ -1232,7 +1232,7 @@ def test_refuse_newer_schema_backup_before_database_replace(
     assert excinfo.value.code == ErrorCode.BACKUP_SCHEMA_INCOMPATIBLE
     assert excinfo.value.details == {
         "archive_schema_version": 999,
-        "runtime_schema_version": 26,
+        "runtime_schema_version": 27,
     }
     with pool.connect() as conn:
         assert (
@@ -1281,4 +1281,105 @@ def test_refuse_cross_engine_restore(layout: PathLayout, tmp_path: Path) -> None
             db_config=DatabaseConfig(),
         )
     assert excinfo.value.code == ErrorCode.BACKUP_DRIVER_MISMATCH
+    pool.close()
+
+
+def _secret_rows(db_path: Path) -> list[tuple[str, bytes]]:
+    conn = sqlite3.connect(db_path)
+    try:
+        return [(str(key), bytes(value)) for key, value in conn.execute("SELECT k, v FROM secrets")]
+    finally:
+        conn.close()
+
+
+def _archive_sqlite(archive: Path, dest: Path) -> None:
+    with tarfile.open(archive, mode="r:gz") as tf:
+        member = tf.extractfile("db/octop.db")
+        assert member is not None
+        dest.write_bytes(member.read())
+
+
+def test_backup_omits_secrets_and_restore_keeps_live_key(
+    layout: PathLayout, tmp_path: Path
+) -> None:
+    """The archive is not a copy of the session signing key, and restore does not apply one."""
+    from octop.infra.backup.pg_dump import postgres_dump_data_exclusions, toc_line_has_table_data
+    from octop.infra.backup.system_archive import prepare_backup_download
+
+    assert "secrets" in postgres_dump_data_exclusions(
+        include_chats=True,
+        chat_tables=(),
+    )
+    sample = "3220; 0 16587 TABLE DATA public secrets postgres"
+    assert toc_line_has_table_data(sample, "secrets") is True
+    assert (
+        toc_line_has_table_data("317; 1247 17715 TYPE public secrets postgres", "secrets") is False
+    )
+
+    pool = SqlitePool(layout.db)
+    run_migrations(pool)
+    live = b"live-signing-key-live-signing-key"
+    with pool.connect() as conn:
+        conn.execute(
+            "INSERT INTO secrets(k, v, created_at) VALUES (?, ?, ?)",
+            ("jwt", live, 1),
+        )
+        conn.execute(
+            "INSERT INTO users(username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+            ("alice", "hash", "admin", 1),
+        )
+    archive = tmp_path / "clean.tar.gz"
+    create_system_backup(
+        paths=layout,
+        agent_rows=[],
+        pool=pool,
+        db_config=DatabaseConfig(),
+        dest=archive,
+    )
+    copied = tmp_path / "copied.db"
+    _archive_sqlite(archive, copied)
+    assert _secret_rows(copied) == []
+
+    foreign = b"foreign-signing-key-foreign-signing"
+    conn = sqlite3.connect(copied)
+    conn.execute(
+        "INSERT INTO secrets(k, v, created_at) VALUES (?, ?, ?)",
+        ("jwt", foreign, 1),
+    )
+    conn.commit()
+    conn.close()
+    tainted = tmp_path / "tainted.tar.gz"
+    with tarfile.open(archive, mode="r:gz") as src, tarfile.open(tainted, mode="w:gz") as dst:
+        for member in src.getmembers():
+            if member.name == "db/octop.db":
+                info = tarfile.TarInfo(name=member.name)
+                blob = copied.read_bytes()
+                info.size = len(blob)
+                dst.addfile(info, BytesIO(blob))
+                continue
+            handle = src.extractfile(member) if member.isreg() else None
+            dst.addfile(member, handle)
+
+    result = restore_system_backup(
+        tainted,
+        paths=layout,
+        pool=pool,
+        db_config=DatabaseConfig(),
+        restore_config=False,
+    )
+    assert result["jwt_preserved"] is True
+    with pool.connect() as conn:
+        row = conn.execute("SELECT v FROM secrets WHERE k = ?", ("jwt",)).fetchone()
+    assert row is not None
+    assert bytes(row["v"]) == live
+
+    served, ephemeral = prepare_backup_download(tainted, allow_embedded_signing_key=False)
+    assert ephemeral is True
+    try:
+        redacted = tmp_path / "redacted.db"
+        _archive_sqlite(served, redacted)
+        assert _secret_rows(redacted) == []
+    finally:
+        if ephemeral:
+            served.unlink(missing_ok=True)
     pool.close()

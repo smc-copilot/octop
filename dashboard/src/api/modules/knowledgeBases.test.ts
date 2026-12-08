@@ -9,6 +9,7 @@ vi.mock("../request", async () => ({
   ...(await vi.importActual<typeof import("../request")>("../request")),
   request,
   requestUpload,
+  bridgeAgentHeaders: () => undefined,
 }));
 
 import { knowledgeBasesApi } from "./knowledgeBases";
@@ -64,6 +65,22 @@ describe("knowledgeBasesApi", () => {
     });
     expect(request).toHaveBeenNthCalledWith(2, "/knowledge-bases/capability", {
       headers: { "X-Octop-Agent-Id": "agent-1" },
+    });
+  });
+
+  it("saves chunking and retrieval settings without changing the feature toggle", () => {
+    const settings = {
+      chunk_size: 1000,
+      chunk_overlap: 0,
+      retrieval_k: 5,
+      context_char_budget: 4000,
+    };
+
+    knowledgeBasesApi.setAdvancedSettings(settings);
+
+    expect(request).toHaveBeenCalledWith("/knowledge-bases/advanced-settings", {
+      method: "PUT",
+      body: JSON.stringify(settings),
     });
   });
 

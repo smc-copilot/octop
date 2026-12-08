@@ -5,6 +5,7 @@ import { Dropdown } from "antd";
 import type { MenuProps } from "antd";
 import {
   GitFork,
+  Link2,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -84,6 +85,7 @@ interface SessionItemProps {
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string) => void;
+  onShare?: (id: string) => void;
   onContribute: (id: string, contributed: boolean) => void;
   shareable: boolean;
   forkDisabled?: boolean;
@@ -99,6 +101,7 @@ const SessionItem = memo(function SessionItem({
   onRename,
   onPin,
   onFork,
+  onShare,
   onContribute,
   shareable,
   forkDisabled,
@@ -138,6 +141,23 @@ const SessionItem = memo(function SessionItem({
 
   const menuItems: MenuProps["items"] = owned
     ? [
+        ...(onShare
+          ? [
+              {
+                key: "share",
+                label: t("chat.publicShare.action", "分享链接"),
+                icon: <Link2 size={14} />,
+                onClick: ({
+                  domEvent,
+                }: {
+                  domEvent: { stopPropagation(): void };
+                }) => {
+                  domEvent.stopPropagation();
+                  onShare(session.id);
+                },
+              },
+            ]
+          : []),
         ...(shareable
           ? [
               {
@@ -300,6 +320,7 @@ interface AgentCardProps {
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string, agentId?: string | null) => void;
+  onShare?: (id: string, agentId?: string | null) => void;
   onContribute: (id: string, contributed: boolean) => void;
   activeForkDisabled?: boolean;
   activeForkDisabledHint?: string;
@@ -326,6 +347,7 @@ function ActiveAgentCard({
   onRename,
   onPin,
   onFork,
+  onShare,
   onContribute,
   activeForkDisabled,
   activeForkDisabledHint,
@@ -361,13 +383,7 @@ function ActiveAgentCard({
   const sessionsEnabled = isAgentChatReady(agent.state);
 
   return (
-    <div
-      className={styles.agentCardActive}
-      style={{
-        background: `${accent}08`,
-        borderColor: `${accent}18`,
-      }}
-    >
+    <div className={styles.agentCardActive}>
       <div className={styles.agentCardProfile}>
         <SharedExpertHint agent={agent}>
           <ManagedAvatarMark runner={managedRunnerId(agent)}>
@@ -376,13 +392,12 @@ function ActiveAgentCard({
               style={{
                 color: accent,
                 background: `${accent}14`,
-                boxShadow: `0 0 0 1px ${accent}22`,
               }}
             >
               <ExpertIcon
                 iconUrl={agent.icon_url}
                 iconName={agent.icon_name}
-                size={agent.icon_url?.trim() ? 28 : 16}
+                size={agent.icon_url?.trim() ? 26 : 14}
               />
             </div>
           </ManagedAvatarMark>
@@ -428,57 +443,60 @@ function ActiveAgentCard({
         </div>
       </div>
 
-      <div className={styles.agentCardSessions}>
-        {!sessionsEnabled ? (
-          <div className={styles.agentCardSessionsEmpty}>
-            {t("chat.agentNotRunningHint")}
-          </div>
-        ) : sessions.length === 0 ? (
-          <div className={styles.agentCardSessionsEmpty}>
-            {t("chat.noSessionsYet", "直接发消息即可开始对话")}
-          </div>
-        ) : filteredSessions.length === 0 ? (
-          <div className={styles.agentCardSessionsEmpty}>
-            {t("chat.noSearchResults", "没有匹配的会话")}
-          </div>
-        ) : (
-          <>
-            {filteredSessions.map((s) => (
-              <SessionItem
-                key={s.id}
-                session={s}
-                isActive={activeId === s.id}
-                workStatus={resolveSessionWorkStatus(s, liveWorkingIds)}
-                onSelect={(id) => onSelect(id, agent.agent_id)}
-                onDelete={onDelete}
-                onRename={onRename}
-                onPin={onPin}
-                onContribute={onContribute}
-                shareable={Boolean(agent.is_shared)}
-                onFork={(id) => onFork(id, agent.agent_id)}
-                forkDisabled={
-                  activeId === s.id ? activeForkDisabled : undefined
-                }
-                forkDisabledHint={
-                  activeId === s.id ? activeForkDisabledHint : undefined
-                }
-              />
-            ))}
-            {showExpandMore ? (
-              <button
-                type="button"
-                className={styles.sessionLoadMore}
-                onClick={onLoadMore}
-                disabled={loadingMore}
-              >
-                {loadingMore
-                  ? t("common.loading")
-                  : t("chat.expandMore", "展开更多")}
-              </button>
-            ) : null}
-          </>
-        )}
-      </div>
+      {/* Skip the (padded) sessions container entirely when there is nothing
+          to show, so the card bottom matches the collapsed row spacing. */}
+      {!sessionsEnabled || sessions.length !== 0 || showExpandMore ? (
+        <div className={styles.agentCardSessions}>
+          {!sessionsEnabled ? (
+            <div className={styles.agentCardSessionsEmpty}>
+              {t("chat.agentNotRunningHint")}
+            </div>
+          ) : sessions.length === 0 ? null : filteredSessions.length === 0 ? (
+            <div className={styles.agentCardSessionsEmpty}>
+              {t("chat.noSearchResults", "没有匹配的会话")}
+            </div>
+          ) : (
+            <>
+              {filteredSessions.map((s) => (
+                <SessionItem
+                  key={s.id}
+                  session={s}
+                  isActive={activeId === s.id}
+                  workStatus={resolveSessionWorkStatus(s, liveWorkingIds)}
+                  onSelect={(id) => onSelect(id, agent.agent_id)}
+                  onDelete={onDelete}
+                  onRename={onRename}
+                  onPin={onPin}
+                  onContribute={onContribute}
+                  shareable={Boolean(agent.is_shared)}
+                  onShare={
+                    onShare ? (id) => onShare(id, agent.agent_id) : undefined
+                  }
+                  onFork={(id) => onFork(id, agent.agent_id)}
+                  forkDisabled={
+                    activeId === s.id ? activeForkDisabled : undefined
+                  }
+                  forkDisabledHint={
+                    activeId === s.id ? activeForkDisabledHint : undefined
+                  }
+                />
+              ))}
+              {showExpandMore ? (
+                <button
+                  type="button"
+                  className={styles.sessionLoadMore}
+                  onClick={onLoadMore}
+                  disabled={loadingMore}
+                >
+                  {loadingMore
+                    ? t("common.loading")
+                    : t("chat.expandMore", "展开更多")}
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -595,6 +613,7 @@ interface SessionListProps {
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string, agentId?: string | null) => void;
+  onShare?: (id: string, agentId?: string | null) => void;
   activeForkDisabled?: boolean;
   activeForkDisabledHint?: string;
 }
@@ -616,6 +635,7 @@ export default function SessionList({
   onRename,
   onPin,
   onFork,
+  onShare,
   activeForkDisabled,
   activeForkDisabledHint,
 }: SessionListProps) {
@@ -810,6 +830,7 @@ export default function SessionList({
           onContribute={(id, contributed) =>
             contributeSession(agent.agent_id, id, contributed)
           }
+          onShare={onShare}
           onFork={onFork}
           activeForkDisabled={activeForkDisabled}
           activeForkDisabledHint={activeForkDisabledHint}

@@ -35,11 +35,14 @@ class KnowledgeIndex:
         return self._path
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self._path)
+        conn = sqlite3.connect(self._path)
+        conn.execute("PRAGMA busy_timeout = 30000")
+        return conn
 
     def _initialize(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS chunks (
@@ -99,6 +102,12 @@ class KnowledgeIndex:
                 (doc_id,),
             ).fetchall()
         return [(int(ordinal), str(text)) for ordinal, text in rows]
+
+    def first_chunk_texts(self) -> dict[str, str]:
+        """Return the first stored slice for every document in this index."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT doc_id, text FROM chunks WHERE ordinal = 0").fetchall()
+        return {str(doc_id): str(text) for doc_id, text in rows}
 
     def read_doc_chunks(self, doc_id: str) -> list[tuple[str, list[float], dict[str, object]]]:
         """Return one document's chunks as ``(text, embedding, metadata)``, in order."""

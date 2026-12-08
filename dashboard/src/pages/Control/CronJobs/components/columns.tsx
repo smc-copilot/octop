@@ -9,9 +9,9 @@ import {
   CHANNEL_LABEL_KEYS,
 } from "../../../Agent/Channels/components/constants";
 import {
-  channelFromSessionKey,
   extractPromptFromJob,
   formatCronTimestamp,
+  jobDisplayChannel,
   pinnedThreadId,
   truncatePromptPreview,
 } from "../cronDisplay";
@@ -62,17 +62,12 @@ export const createColumns = (
             ? meta.octop_session_key
             : "";
         const pinned = pinnedThreadId(sessionKey);
-        const channel = pinned
-          ? ""
-          : sessionKey
-          ? channelFromSessionKey(sessionKey)
-          : Array.isArray(record.dispatch?.channel)
-          ? record.dispatch.channel[0]
-          : record.dispatch?.channel || "dashboard";
+        const channel = jobDisplayChannel(record);
         const icon = CHANNEL_ICONS[channel as keyof typeof CHANNEL_ICONS];
-        const label = pinned
-          ? handlers.t("cronJobs.form.sessionKeyHistory")
-          : channelLabel(channel, handlers.t);
+        const named = channelLabel(channel, handlers.t);
+        const label =
+          named ||
+          (pinned ? handlers.t("cronJobs.form.sessionKeyHistory") : named);
         return (
           <Tooltip title={id}>
             <div
@@ -212,13 +207,18 @@ export const createColumns = (
       key: "task_type",
       width: 180,
       render: (_: unknown, record: CronJob) => {
-        const taskType = record.task_type === "text" ? "text" : "agent";
+        const taskType =
+          record.task_type === "text" || record.task_type === "script"
+            ? record.task_type
+            : "agent";
+        const label =
+          taskType === "text"
+            ? handlers.t("cronJobs.form.taskTypeText")
+            : taskType === "script"
+            ? handlers.t("cronJobs.form.taskTypeScriptShort")
+            : handlers.t("cronJobs.form.taskTypeAgent");
         return (
-          <Tag style={{ fontSize: 11, whiteSpace: "nowrap" }}>
-            {taskType === "text"
-              ? handlers.t("cronJobs.form.taskTypeText")
-              : handlers.t("cronJobs.form.taskTypeAgent")}
-          </Tag>
+          <Tag style={{ fontSize: 11, whiteSpace: "nowrap" }}>{label}</Tag>
         );
       },
     },

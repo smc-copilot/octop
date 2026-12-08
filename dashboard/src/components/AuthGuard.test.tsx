@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import AuthGuard from "./AuthGuard";
@@ -70,36 +71,24 @@ describe("AuthGuard offline boot", () => {
 
     function NavProbe() {
       const navigate = useNavigate();
-      return (
-        <button type="button" onClick={() => navigate("/b")}>
-          navigate-to-b
-        </button>
-      );
+      useEffect(() => {
+        navigate("/b");
+      }, [navigate]);
+      return null;
     }
 
     render(
       <MemoryRouter initialEntries={["/a"]}>
         <AuthGuard>
-          <div data-testid="protected-shell">
-            <Routes>
-              <Route path="/a" element={<NavProbe />} />
-              <Route path="/b" element={<div data-testid="route-b" />} />
-            </Routes>
-          </div>
+          <Routes>
+            <Route path="/a" element={<NavProbe />} />
+            <Route path="/b" element={<div>destination-shell</div>} />
+          </Routes>
         </AuthGuard>
       </MemoryRouter>,
     );
 
-    expect(await screen.findByTestId("protected-shell")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(authApi.getAuthStatus).toHaveBeenCalledTimes(1);
-      expect(authApi.me).toHaveBeenCalledTimes(1);
-    });
-    await userEvent.click(
-      screen.getByRole("button", { name: "navigate-to-b" }),
-    );
-    expect(await screen.findByTestId("route-b")).toBeInTheDocument();
-    expect(screen.getByTestId("protected-shell")).toBeInTheDocument();
+    expect(await screen.findByText("destination-shell")).toBeInTheDocument();
     expect(authApi.getAuthStatus).toHaveBeenCalledTimes(1);
     expect(authApi.me).toHaveBeenCalledTimes(1);
   });

@@ -18,6 +18,7 @@ import LoginPage from "./pages/Login";
 import OidcComplete from "./pages/Login/OidcComplete";
 import SetupPage from "./pages/Setup";
 import InvitePage from "./pages/Invite";
+import SharePage from "./pages/Share";
 import AuthGuard from "./components/AuthGuard";
 import { EnterpriseUiConfigProvider } from "./enterpriseUi/EnterpriseUiConfigContext";
 import PwaUpdatePrompt from "./components/PwaUpdatePrompt";
@@ -68,10 +69,20 @@ function ThemedApp() {
     document.title = t("app.pageTitle");
   }, [t]);
 
+  // Black primary derives controlOutline ≈ rgba(0,0,0,0.75) at 2px, which reads as
+  // a thick black rim on focused Inputs (login / expert edit). Keep a thin soft ring.
+  const focusRing = isDark
+    ? "0 0 0 1px rgba(255, 255, 255, 0.22)"
+    : "0 0 0 1px rgba(0, 0, 0, 0.18)";
+
   const themeConfig = {
     algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
     token: {
       borderRadius: 10,
+      controlOutlineWidth: 1,
+      controlOutline: isDark
+        ? "rgba(255, 255, 255, 0.22)"
+        : "rgba(0, 0, 0, 0.18)",
       ...(isMobile
         ? {
             fontSize: 15,
@@ -112,16 +123,61 @@ function ThemedApp() {
     },
     components: isDark
       ? {
-          Modal: { headerBg: "#1a1c28", contentBg: "#1a1c28" },
-          Input: { colorBgBase: "#0f1117" },
-          InputNumber: { colorBgBase: "#0f1117" },
-          Select: { colorBgBase: "#0f1117", selectorBg: "#0f1117" },
-          DatePicker: { colorBgBase: "#0f1117" },
+          Modal: {
+            headerBg: "var(--fn-bg-modal)",
+            contentBg: "var(--fn-bg-modal)",
+          },
+          Input: { colorBgBase: "#0f1117", activeShadow: focusRing },
+          InputNumber: { colorBgBase: "#0f1117", activeShadow: focusRing },
+          Select: {
+            colorBgBase: "#0f1117",
+            selectorBg: "#0f1117",
+            activeOutlineColor: "rgba(255, 255, 255, 0.22)",
+          },
+          DatePicker: { colorBgBase: "#0f1117", activeShadow: focusRing },
           Segmented: { itemSelectedBg: "#1a1c28" },
           Card: { colorBgContainer: "#161822" },
           Tooltip: { colorBgSpotlight: "#424242" },
+          Button: {
+            /* Match --fn-btn-solid-* (soft off-white, not pure #fff glare). */
+            colorPrimary: "#e8e8ed",
+            colorPrimaryHover: "#f3f3f7",
+            colorPrimaryActive: "#dedee6",
+            primaryColor: "#0a0a0a",
+            primaryShadow: "none",
+          },
+          Switch: {
+            colorPrimary: "#e8e8ed",
+            colorPrimaryHover: "#f3f3f7",
+            handleBg: "#0a0a0a",
+          },
+          Tabs: {
+            itemColor: "rgba(255, 255, 255, 0.7)",
+            itemSelectedColor: "rgba(255, 255, 255, 0.9)",
+            itemHoverColor: "rgba(255, 255, 255, 0.9)",
+            itemActiveColor: "rgba(255, 255, 255, 0.9)",
+            inkBarColor: "#ffffff",
+          },
         }
-      : {},
+      : {
+          Input: { activeShadow: focusRing },
+          InputNumber: { activeShadow: focusRing },
+          Select: { activeOutlineColor: "rgba(0, 0, 0, 0.18)" },
+          DatePicker: { activeShadow: focusRing },
+          Button: {
+            colorPrimary: "#000000",
+            colorPrimaryHover: "rgba(0, 0, 0, 0.8)",
+            colorPrimaryActive: "rgba(0, 0, 0, 0.9)",
+            primaryShadow: "none",
+          },
+          Tabs: {
+            itemColor: "rgba(0, 0, 0, 0.7)",
+            itemSelectedColor: "rgba(0, 0, 0, 0.9)",
+            itemHoverColor: "rgba(0, 0, 0, 0.9)",
+            itemActiveColor: "rgba(0, 0, 0, 0.9)",
+            inkBarColor: "#000000",
+          },
+        },
   };
 
   return (
@@ -144,6 +200,7 @@ function ThemedApp() {
             <Route path="/login/oidc/complete" element={<OidcComplete />} />
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/invite" element={<InvitePage />} />
+            <Route path="/share/:shareId" element={<SharePage />} />
             <Route
               path="/*"
               element={
