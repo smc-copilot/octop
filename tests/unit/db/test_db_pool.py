@@ -598,7 +598,7 @@ def test_wal_synchronous_is_normal_only_on_windows(tmp_path: Path):
 def test_pre_squash_schema_version_clamped_and_knowledge_tables_filled(
     tmp_path: Path,
 ) -> None:
-    """Develop DBs that applied split 005â€?09 must clamp to consolidated v5."""
+    """Develop DBs that applied split 005â€“009 must clamp to consolidated v5."""
     db_path = tmp_path / "octop.db"
     pool = SqlitePool(db_path)
     with pool.connect() as conn:
