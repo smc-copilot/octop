@@ -67,6 +67,12 @@ let desktopAutoLoginTried = false;
 const oidcAutoLoginEnabled =
   import.meta.env.VITE_OCTOP_OIDC_AUTO_LOGIN === "true";
 
+function isLocalLoginQuery(raw: string | null): boolean {
+  if (raw === null) return false;
+  const value = raw.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+
 type MfaStepMode = "totp" | "recovery" | "passkey";
 
 function providerLabel(
@@ -130,6 +136,7 @@ export default function LoginPage() {
   const { isDark } = useTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const localLoginPage = isLocalLoginQuery(searchParams.get("local"));
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
@@ -417,7 +424,7 @@ export default function LoginPage() {
     if (!oidcAutoLoginEnabled || oidcAutoLoginAttemptedRef.current) return;
     if (isSsoPopup()) return;
     if (searchParams.get("oidc_error")) return;
-    if (searchParams.get("local") === "1") return;
+    if (localLoginPage) return;
     if (mfaChallenge) return;
     if (!providers.some((p) => p.kind === "oidc" && p.enabled)) return;
     oidcAutoLoginAttemptedRef.current = true;
@@ -433,7 +440,7 @@ export default function LoginPage() {
         message.error(apiErrorMessage(err, t("login.oidcStartFailed"), t));
         setSsoLoadingKind(null);
       });
-  }, [mfaChallenge, providers, remember, searchParams, t]);
+  }, [localLoginPage, mfaChallenge, providers, remember, searchParams, t]);
 
   const handleLocalAccount = async () => {
     if (!localAccountExists) {
