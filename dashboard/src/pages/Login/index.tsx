@@ -63,6 +63,10 @@ import { isDesktopShell } from "../../utils/desktopBridge";
 // ping-ponging between /login and /chat.
 let desktopAutoLoginTried = false;
 
+/** Enterprise pilot: open /login → redirect to OIDC (e.g. Casdoor). Build-time only. */
+const oidcAutoLoginEnabled =
+  import.meta.env.VITE_OCTOP_OIDC_AUTO_LOGIN === "true";
+
 type MfaStepMode = "totp" | "recovery" | "passkey";
 
 function providerLabel(
@@ -155,6 +159,7 @@ export default function LoginPage() {
   const [passwordlessLogin, setPasswordlessLogin] = useState(false);
   const [conditionalOk, setConditionalOk] = useState(false);
   const conditionalAbortRef = useRef<AbortController | null>(null);
+  const oidcAutoLoginAttemptedRef = useRef(false);
 
   useEffect(() => {
     void applyGuestLocale();
@@ -407,6 +412,28 @@ export default function LoginPage() {
       setSsoLoadingKind(null);
     }
   };
+
+  useEffect(() => {
+    if (!oidcAutoLoginEnabled || oidcAutoLoginAttemptedRef.current) return;
+    if (isSsoPopup()) return;
+    if (searchParams.get("oidc_error")) return;
+    if (searchParams.get("local") === "1") return;
+    if (mfaChallenge) return;
+    if (!providers.some((p) => p.kind === "oidc" && p.enabled)) return;
+    oidcAutoLoginAttemptedRef.current = true;
+    setSsoLoadingKind("oidc");
+    setRememberLoginPreference(remember);
+    void authApi
+      .startOauth("oidc", "/chat")
+      .then(({ authorization_url }) => {
+        window.location.href = authorization_url;
+      })
+      .catch((err) => {
+        oidcAutoLoginAttemptedRef.current = false;
+        message.error(apiErrorMessage(err, t("login.oidcStartFailed"), t));
+        setSsoLoadingKind(null);
+      });
+  }, [mfaChallenge, providers, remember, searchParams, t]);
 
   const handleLocalAccount = async () => {
     if (!localAccountExists) {

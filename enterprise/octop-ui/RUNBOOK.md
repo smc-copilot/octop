@@ -103,4 +103,6 @@
 - Octop 的 `frame-src`、WeKnora / Casdoor 的 `frame-ancestors` 与 Cookie SameSite。嵌入失败时外层仍保留「重新加载」「新标签页打开」。
 - 跨源 iframe 的 `load` 不代表业务成功；父页不读内部 DOM、Cookie 或登录态，也不注入 JWT。
 
+WeKnora 业务登录（Casdoor SSO，不写进 Octop 进程）：实例 `ui.env` 中 `OCTOP_WEKNORA_EMBED_URL` 填 WeKnora 的 `…/api/v1/auth/oidc/start`（正式须 HTTPS）；Casdoor 上 WeKnora 应用开启自动登录；Octop OIDC 与 WeKnora OIDC 须同一 Casdoor。详见交付包 `docs/部署报告-WeKnora嵌入.md` §3.1。Octop 登录页自动进 Casdoor 用构建变量 `VITE_OCTOP_OIDC_AUTO_LOGIN=true`（企业 Dashboard 构建或本地 `dashboard/.env.local`）。
+
 路径 B 不可用时，改到可按实例提供静态资源的入口（PRD 路径 A），不要往共享包目录复制各中心 JSON。

@@ -4,6 +4,8 @@
 
 前端适配直接改本分支的 `dashboard/` 源码，不以补丁文件回并上游主干。构建仍使用 Dashboard 现有脚本；**不要把未确认的 Vite `base` 写进构建配置**。
 
+合入上游前对照 **[CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md)**（定制文件清单、现场配置、升级验收）。
+
 ## 配置契约
 
 | 运维输入 | 浏览器读取 |
@@ -24,7 +26,8 @@
 | `dashboard/src/routes/index.tsx` | 保留 `/knowledge-bases` 与 `RequirePermission`；有配置渲染 iframe，无配置走原「页面不存在」；全内容区布局 |
 | `dashboard/src/pages/WeKnoraEmbed/` | 加载提示、重新加载、新标签页；不转发 `?kb=&doc=` |
 | `dashboard/src/pages/KnowledgeBases/` | 原生页面与 API **保留在源码中**，本分支路由不再挂载它 |
-| `dashboard/public/enterprise-ui/config.json` | 构建默认 `null`（关闭）；实例发布工具再覆盖 |
+| `dashboard/src/pages/Login/index.tsx` | 可选 `VITE_OCTOP_OIDC_AUTO_LOGIN=true`：`/login` 自动跳转 OIDC；`?local=1` 保留本地表单 |
+| `dashboard/public/enterprise-ui/config.json` | 构建默认 `null`（关闭）；实例 `ui.env` + 发布工具写入，**勿提交**实例 URL |
 
 ## 发布工具
 
