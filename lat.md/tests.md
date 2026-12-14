@@ -3,3 +3,7 @@
 Executable specifications linked from unit tests via `@lat` comments. Add `require-code-mention` frontmatter when every leaf section must have a matching code ref.
 
 Market catalog policy specs were removed with the `cursor/market-policy-1102` revert; reintroduce them when that feature lands again.
+
+## OIDC claim preserves Octop display_name
+
+First OIDC bind matches `preferred_username` to a pre-created user and leaves that user's `display_name` unchanged even when the IdP sends a `name` claim.

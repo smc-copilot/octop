@@ -74,6 +74,8 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 dashboard/dist/
+dashboard/public/enterprise-ui/config.json
+src/octop/dashboard/enterprise-ui/config.json
 src/octop/dashboard/**
 src/octop/dashboard/assets/*
 !src/octop/dashboard/__init__.py

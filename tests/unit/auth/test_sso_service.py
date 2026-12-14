@@ -10,7 +10,7 @@ import jwt
 import pytest
 
 from octop.config import OctopConfig
-from octop.infra.auth.sso.crypto import decrypt_secret
+from octop.infra.auth.sso.crypto import decrypt_secret, encrypt_secret
 from octop.infra.auth.sso.service import SsoService
 from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
@@ -233,6 +233,7 @@ async def test_callback_maps_denied_bad_state_and_invalid_token(service: SsoServ
 @pytest.mark.asyncio
 async def test_callback_exchanges_code_and_attaches_login_code(service: SsoService) -> None:
     service._services.user_repo.create(username="admin", role="admin")
+    service._services.user_repo.create(username="member", password_hash=None, role="user")
     configure_provider(service)
     requests: list[httpx.Request] = []
 
@@ -289,6 +290,7 @@ async def test_callback_verifies_id_token_against_discovery_issuer(
     service: SsoService,
 ) -> None:
     service._services.user_repo.create(username="admin", role="admin")
+    service._services.user_repo.create(username="sso-user", password_hash=None, role="user")
     configure_provider(service, issuer="https://sso.example/application/o/app/")
     discovery_issuer = "https://sso.example/application/o/app/"
 
@@ -310,7 +312,7 @@ async def test_callback_verifies_id_token_against_discovery_issuer(
         discovery_client(handler),
         patch(
             "octop.infra.auth.sso.service.verify_id_token",
-            return_value={"sub": "subject-123"},
+            return_value={"sub": "subject-123", "preferred_username": "sso-user"},
         ) as verify,
     ):
         started = service.start_login(redirect_after="/chat", public_base="https://octop.example")
@@ -324,6 +326,135 @@ async def test_callback_verifies_id_token_against_discovery_issuer(
 
     assert result.url.startswith("https://octop.example/login/oidc/complete#code=")
     assert verify.call_args.kwargs["issuer"] == discovery_issuer
+
+
+@pytest.mark.asyncio
+async def test_callback_fills_preferred_username_from_userinfo(service: SsoService) -> None:
+    service._services.user_repo.create(
+        username="smc-sz-hr15563", password_hash=None, role="user"
+    )
+    configure_provider(service)
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/.well-known/openid-configuration":
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": "https://issuer.example",
+                    "authorization_endpoint": "https://issuer.example/authorize",
+                    "token_endpoint": "https://issuer.example/token",
+                    "jwks_uri": "https://issuer.example/jwks",
+                    "userinfo_endpoint": "https://issuer.example/userinfo",
+                },
+            )
+        if request.url.path == "/token":
+            return httpx.Response(
+                200, json={"id_token": "signed-id-token", "access_token": "access"}
+            )
+        assert request.url.path == "/userinfo"
+        assert request.headers.get("Authorization") == "Bearer access"
+        return httpx.Response(200, json={"preferred_username": "smc-sz-hr15563"})
+
+    with (
+        discovery_client(handler),
+        patch(
+            "octop.infra.auth.sso.service.verify_id_token",
+            return_value={"sub": "casdoor-sub-15563"},
+        ),
+    ):
+        started = service.start_login(redirect_after="/chat", public_base="https://octop.example")
+        state = httpx.QueryParams(started["authorization_url"].split("?", 1)[1])["state"]
+        result = await service.handle_callback(
+            code="authorization-code",
+            state=state,
+            error=None,
+            public_base="https://octop.example",
+        )
+
+    assert result.url.startswith("https://octop.example/login/oidc/complete#code=")
+    assert "/userinfo" in requests
+    consumed = service._services.sso_repo.consume_login_code(
+        httpx.QueryParams(result.url.split("#", 1)[1])["code"]
+    )
+    assert consumed is not None
+    assert service._services.user_repo.get(consumed["user_id"]).username == "smc-sz-hr15563"
+
+
+@pytest.mark.asyncio
+async def test_callback_fills_preferred_username_from_casdoor_get_user(
+    service: SsoService,
+) -> None:
+    service._services.user_repo.create(
+        username="smc-sz-hr15563", password_hash=None, role="user"
+    )
+    provider = configure_provider(service)
+    secret = encrypt_secret(service._services.secret_repo, "casdoor-app-secret")
+    service._services.sso_repo.upsert_provider(
+        enabled=provider.enabled,
+        display_name=provider.display_name,
+        issuer=provider.issuer,
+        client_id=provider.client_id,
+        client_secret_enc=secret,
+        scopes=provider.scopes,
+        dashboard_origin=provider.dashboard_origin,
+    )
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/.well-known/openid-configuration":
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": "https://issuer.example",
+                    "authorization_endpoint": "https://issuer.example/authorize",
+                    "token_endpoint": "https://issuer.example/token",
+                    "jwks_uri": "https://issuer.example/jwks",
+                    "userinfo_endpoint": "https://issuer.example/userinfo",
+                },
+            )
+        if request.url.path == "/token":
+            return httpx.Response(
+                200, json={"id_token": "signed-id-token", "access_token": "access"}
+            )
+        if request.url.path == "/userinfo":
+            return httpx.Response(200, json={"sub": "casdoor-sub-15563"})
+        assert request.url.path == "/api/get-user"
+        assert request.headers.get("Authorization") == "Bearer client-id casdoor-app-secret"
+        assert request.url.params["userId"] == "casdoor-sub-15563"
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "data": {"name": "smc-sz-hr15563", "id": "casdoor-sub-15563"},
+            },
+        )
+
+    with (
+        discovery_client(handler),
+        patch(
+            "octop.infra.auth.sso.service.verify_id_token",
+            return_value={"sub": "casdoor-sub-15563"},
+        ),
+    ):
+        started = service.start_login(redirect_after="/chat", public_base="https://octop.example")
+        state = httpx.QueryParams(started["authorization_url"].split("?", 1)[1])["state"]
+        result = await service.handle_callback(
+            code="authorization-code",
+            state=state,
+            error=None,
+            public_base="https://octop.example",
+        )
+
+    assert result.url.startswith("https://octop.example/login/oidc/complete#code=")
+    assert "/api/get-user" in requests
+    consumed = service._services.sso_repo.consume_login_code(
+        httpx.QueryParams(result.url.split("#", 1)[1])["code"]
+    )
+    assert consumed is not None
+    assert service._services.user_repo.get(consumed["user_id"]).username == "smc-sz-hr15563"
 
 
 @pytest.mark.asyncio

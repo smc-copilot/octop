@@ -71,7 +71,7 @@ def test_publish_writes_url_atomically(tmp_path: Path) -> None:
     assert result["ok"] is True
     assert result["action"] == "enable"
     assert json.loads(dest.read_text(encoding="utf-8")) == {
-        "weknoraEmbedUrl": "https://kb.example.com/platform/knowledge-bases"
+        "weknoraEmbedUrl": "https://kb.example.com/platform/knowledge-bases",
     }
     leftover = list((dashboard / "enterprise-ui").glob(".config.json.*"))
     assert leftover == []
@@ -156,6 +156,7 @@ def test_invalid_url_is_published_closed_and_reported(tmp_path: Path) -> None:
     assert result["config_error"] == {
         "instance": "sales",
         "variable": "OCTOP_WEKNORA_EMBED_URL",
+        "field": "weknoraEmbedUrl",
         "category": "relative_path",
     }
     payload = json.loads((dashboard / "enterprise-ui" / "config.json").read_text(encoding="utf-8"))
@@ -195,7 +196,9 @@ def test_verify_matched_and_unknown(tmp_path: Path) -> None:
 
     def urlopen(request: Any, timeout: float = 0) -> _FakeResponse:
         assert request.full_url == "https://octop.example.com/enterprise-ui/config.json"
-        return _FakeResponse(b'{"weknoraEmbedUrl":"https://kb.example.com/kb"}')
+        return _FakeResponse(
+            b'{"weknoraEmbedUrl":"https://kb.example.com/kb"}'
+        )
 
     matched = mod.publish(
         instance="sales",

@@ -126,7 +126,8 @@ def test_postgresql_sso_distinct_subject_email_race_uses_final_index(
 ) -> None:
     primary, _admin_id, make_pair = pg_registration_services
     pair = make_pair()
-    provider = primary.sso_repo.upsert_provider(
+    provider = primary.sso_repo.upsert_by_kind(
+        "feishu",
         enabled=True,
         display_name="registration test",
         issuer="https://registration.invalid",

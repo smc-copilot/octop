@@ -58,6 +58,8 @@ Chat turns merge selected servers in [[src/octop/infra/gateway/process/processor
 
 SSO and LDAP attach as process-level services on OctopServer. CLI does not implement login — local filesystem access to `~/.octop` is the trust boundary.
 
+Casdoor OIDC is login-only: it binds `sub` to a pre-created Octop username and must not copy IdP `name` into Octop `display_name` ([[src/octop/infra/users/manager.py#UserManager#_claim_oidc_sso_user]]).
+
 Admin `POST /api/users` may request a default expert. `expert_template_source=published` installs a local [[src/octop/infra/agents/experts/published_creation.py#install_published_expert]] snapshot via [[src/octop/infra/agents/experts/default_agent.py#install_published_default_expert]] and returns a `default_expert` status object. Omitting the source keeps the legacy ExpertCatalog / market path through [[src/octop/infra/agents/experts/default_agent.py#try_bootstrap_default_agent]].
 
 Admins may also install a published expert for an existing employee via optional `as_user` on the install API ([[decisions#Published expert as_user install]]).

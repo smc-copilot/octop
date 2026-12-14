@@ -28,6 +28,22 @@ def _insert_sso_provider(manager: UserManager, *, kind: str = "oidc") -> int:
         return int(cursor.lastrowid)
 
 
+def _precreate_oidc_candidate(manager: UserManager, username: str) -> int:
+    from octop.infra.db.repos.user_roles import seeded_user_role_assignment
+
+    assignment = seeded_user_role_assignment(manager._services.db)
+    role_id = assignment[0] if assignment else Role.USER
+    role_name = assignment[1] if assignment else None
+    permissions = list(assignment[2]) if assignment else []
+    return manager._services.user_repo.create(
+        username=username,
+        password_hash=None,
+        role=role_id,
+        role_name=role_name,
+        permissions=permissions,
+    )
+
+
 @pytest.fixture
 async def manager(tmp_path: Path) -> UserManager:
     paths = PathLayout(tmp_path / ".octop")
@@ -145,6 +161,7 @@ async def test_sso_notifies_new_identity_once_but_existing_login_never_again(
     notifications: list[None] = []
     manager._user_created_notifier = lambda: notifications.append(None)
 
+    _precreate_oidc_candidate(manager, "notified-sso")
     created = await manager.resolve_or_create_sso_user(
         provider_id=provider_id,
         subject="notified-subject",
@@ -281,6 +298,7 @@ async def test_change_password_rejects_null_password_hash(manager: UserManager):
 
 async def test_sso_create_then_updates_same_subject(manager: UserManager):
     provider_id = _insert_sso_provider(manager)
+    _precreate_oidc_candidate(manager, "alice")
     user = await manager.resolve_or_create_sso_user(
         provider_id=provider_id,
         subject="sub-1",
@@ -295,7 +313,7 @@ async def test_sso_create_then_updates_same_subject(manager: UserManager):
     assert row.role == "user"
     assert row.password_hash is None
     assert row.email == "alice@example.com"
-    assert row.display_name == "Alice"
+    assert row.display_name is None
     assert row.sso_provider_id == provider_id
     assert row.sso_subject == "sub-1"
 
@@ -307,14 +325,14 @@ async def test_sso_create_then_updates_same_subject(manager: UserManager):
 
     assert updated.id == user.id
     row = manager.get_row(user.id)
-    assert row.display_name == "Alice"
+    assert row.display_name is None
     assert row.email == "alice-2@example.com"
 
 
 async def test_sso_create_recovers_when_another_worker_wins_identity_race(
     manager: UserManager, monkeypatch: pytest.MonkeyPatch
 ):
-    provider_id = _insert_sso_provider(manager)
+    provider_id = _insert_sso_provider(manager, kind="feishu")
     repo = manager._services.user_repo
     create = repo.create
 
@@ -337,7 +355,7 @@ async def test_sso_create_recovers_when_another_worker_wins_identity_race(
 
 
 async def test_sso_username_allocation_sanitizes_and_suffixes_conflicts(manager: UserManager):
-    provider_id = _insert_sso_provider(manager)
+    provider_id = _insert_sso_provider(manager, kind="feishu")
     first = await manager.resolve_or_create_sso_user(
         provider_id=provider_id,
         subject="sub-1",
@@ -354,7 +372,7 @@ async def test_sso_username_allocation_sanitizes_and_suffixes_conflicts(manager:
 
 
 async def test_sso_email_conflict_does_not_overwrite_existing_email(manager: UserManager):
-    provider_id = _insert_sso_provider(manager)
+    provider_id = _insert_sso_provider(manager, kind="feishu")
     manager._services.user_repo.create(
         username="local",
         password_hash="not-used",
@@ -384,17 +402,19 @@ async def test_sso_enabled_registration_policy_rejects_missing_and_claimed_email
         await manager.resolve_or_create_sso_user(
             provider_id=provider_id, subject="no-email", claims={"preferred_username": "missing"}
         )
+    assert missing.value.code is ErrorCode.SSO_USER_NOT_PROVISIONED
+
+    feishu_id = _insert_sso_provider(manager, kind="feishu")
     with pytest.raises(OctopError) as duplicate:
         await manager.resolve_or_create_sso_user(
-            provider_id=provider_id,
+            provider_id=feishu_id,
             subject="claimed-email",
             claims={"preferred_username": "duplicate", "email": "Taken@Example.com"},
         )
 
-    assert missing.value.code is ErrorCode.EMAIL_REQUIRED
     assert duplicate.value.code is ErrorCode.EMAIL_TAKEN
     assert manager._services.user_repo.get_by_sso(provider_id, "no-email") is None
-    assert manager._services.user_repo.get_by_sso(provider_id, "claimed-email") is None
+    assert manager._services.user_repo.get_by_sso(feishu_id, "claimed-email") is None
 
 
 async def test_sso_enabled_policy_normalizes_first_email_and_keeps_bound_login_compatible(
@@ -402,6 +422,7 @@ async def test_sso_enabled_policy_normalizes_first_email_and_keeps_bound_login_c
 ):
     provider_id = _insert_sso_provider(manager)
     manager._services.settings_repo.set("user_registration.email_required", "true")
+    _precreate_oidc_candidate(manager, "new-user")
     created = await manager.resolve_or_create_sso_user(
         provider_id=provider_id,
         subject="new-subject",
@@ -428,6 +449,7 @@ async def test_existing_sso_binding_survives_missing_email_and_invalid_policy(
     manager: UserManager,
 ):
     provider_id = _insert_sso_provider(manager)
+    _precreate_oidc_candidate(manager, "bound-user")
     existing = await manager.resolve_or_create_sso_user(
         provider_id=provider_id,
         subject="bound-with-missing-claim",
@@ -449,7 +471,7 @@ async def test_existing_sso_binding_survives_missing_email_and_invalid_policy(
 async def test_sso_email_unique_race_lookup_runs_in_executor(
     manager: UserManager, monkeypatch: pytest.MonkeyPatch
 ):
-    provider_id = _insert_sso_provider(manager)
+    provider_id = _insert_sso_provider(manager, kind="feishu")
     manager._services.settings_repo.set("user_registration.email_required", "true")
     manager._services.user_repo.create(
         username="email-owner",
@@ -488,6 +510,7 @@ async def test_sso_email_unique_race_lookup_runs_in_executor(
 
 async def test_sso_disabled_user_is_rejected(manager: UserManager):
     provider_id = _insert_sso_provider(manager)
+    _precreate_oidc_candidate(manager, "alice")
     user = await manager.resolve_or_create_sso_user(
         provider_id=provider_id,
         subject="sub-1",
@@ -568,6 +591,63 @@ async def test_bind_multiple_sso_identities_on_same_user(manager: UserManager):
     await manager.unbind_sso_identity(user_id=local.id, kind="feishu")
     remaining = manager.list_sso_identities(local.id)
     assert [(item.kind, item.subject) for item in remaining] == [("oidc", "oidc-alice")]
+
+
+async def test_oidc_claim_rejects_unprovisioned_user(manager: UserManager):
+    provider_id = _insert_sso_provider(manager, kind="oidc")
+    with pytest.raises(OctopError) as ei:
+        await manager.resolve_or_create_sso_user(
+            provider_id=provider_id,
+            subject="ghost-sub",
+            claims={"preferred_username": "smc-sz-nobody"},
+        )
+    assert ei.value.code is ErrorCode.SSO_USER_NOT_PROVISIONED
+    assert manager._services.user_repo.count() == 0
+
+
+async def test_oidc_claim_binds_precreated_user_without_sso_create(manager: UserManager):
+    provider_id = _insert_sso_provider(manager, kind="oidc")
+    _precreate_oidc_candidate(manager, "smc-sz-test01")
+    audits: list[str] = []
+    original = manager._services.audit_repo.write
+
+    def capture_write(*args: object, **kwargs: object) -> None:
+        action = kwargs.get("action") or (args[1] if len(args) > 1 else "")
+        if isinstance(action, str):
+            audits.append(action)
+        original(*args, **kwargs)
+
+    manager._services.audit_repo.write = capture_write  # type: ignore[method-assign]
+
+    user = await manager.resolve_or_create_sso_user(
+        provider_id=provider_id,
+        subject="casdoor-sub-01",
+        claims={"preferred_username": "smc-sz-test01", "name": "Test"},
+    )
+    assert user.username == "smc-sz-test01"
+    assert manager._services.user_repo.get_by_sso(provider_id, "casdoor-sub-01") is not None
+    assert "user.sso_create" not in audits
+    assert "user.sso_bind" in audits
+    assert manager.get_row(user.id).display_name is None
+
+
+# @lat: [[tests#OIDC claim preserves Octop display_name]]
+async def test_oidc_claim_does_not_overwrite_octop_display_name(manager: UserManager):
+    provider_id = _insert_sso_provider(manager, kind="oidc")
+    uid = _precreate_oidc_candidate(manager, "smc-sz-hr15563")
+    manager._services.user_repo.set_display_name(uid, "张站")
+    user = await manager.resolve_or_create_sso_user(
+        provider_id=provider_id,
+        subject="casdoor-sub-15563",
+        claims={
+            "preferred_username": "smc-sz-hr15563",
+            "name": "smc-sz-hr15563",
+        },
+    )
+    assert user.username == "smc-sz-hr15563"
+    row = manager.get_row(user.id)
+    assert row is not None
+    assert row.display_name == "张站"
 
 
 async def test_unbind_sso_identity_requires_password(manager: UserManager):

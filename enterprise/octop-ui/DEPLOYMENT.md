@@ -1,0 +1,131 @@
+# 企业试点上线手册（Casdoor 统一登录 + WeKnora 知识库菜单）
+
+面向**上线与现网运维**：按顺序核对环境、发布配置、验收。源码改了什么、合上游留痕见 **[CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md)**；路径 B 绑定与 publish 细节见 **[RUNBOOK.md](./RUNBOOK.md)**。现场更长说明与历史试点记录见交付包 **`octop-weknora-casdoor-entry-deployment/docs/部署报告-WeKnora嵌入.md`**（与本手册互补，不重复背调方案全文）。
+
+**不要**再部署交付包里的 **`weknora-web-gateway/`**（Nginx 注入 `entry.js` / 自动跳 Casdoor 脚本）。现标准：Dashboard 源码 + `enterprise-ui/config.json` + 管理端 OIDC。
+
+---
+
+## 1. 上线前要齐的件
+
+| 类别 | 必须 |
+|------|------|
+| Octop | 带本分支企业改动的构建（含 `enterpriseUi`、`WeKnoraEmbed`、登录页自动跳 Casdoor）；`OCTOP_PUBLIC_BASE_URL` 与员工浏览器入口一致 |
+| Casdoor | 独立应用：**Octop**（回调 `…/api/auth/oidc/callback`）、**WeKnora**（回调与 WeKnora 配置一致）；两应用同一 Casdoor |
+| WeKnora | 员工可访问的 HTTPS（或试点 HTTP）入口；`frame-ancestors` 含 Octop 员工 Origin；嵌入用 **`/api/v1/auth/oidc/start`**，不要裸业务页 |
+| 静态配置 | 每实例一份 **`ui.env`** + 对该实例 **`dashboard` 目录** 执行 `publish_config.py`（见 §4） |
+| 账号 | 门户/管理端 **先预建** 工号用户；Casdoor OIDC **不自动开户**（见 [OIDC-CASDOOR.md](./OIDC-CASDOOR.md)）。`/login` 自动跳 Casdoor |
+
+---
+
+## 2. Octop：Casdoor OIDC（统一登录）
+
+1. 管理端 → SSO → **OpenID Connect**：Issuer、Client ID/Secret、启用；`OCTOP_PUBLIC_BASE_URL` 与 Casdoor 里 redirect 一致。
+2. 管理端启用 OIDC 后，访问 `/login` 自动跳转 Casdoor（与「使用 … 继续」同源）。运维/本地兜底：`/login?local=1` 保留用户名密码表单。
+3. Casdoor OIDC 行为以 **[OIDC-CASDOOR.md](./OIDC-CASDOOR.md)** 为准：**禁止 JIT**；员工须已存在 Octop 用户（NocoBase 专家授权或管理端创建），**首次** Casdoor 登录绑定 OIDC identity。
+4. Casdoor 用户 OIDC **`preferred_username`** 须与 Octop **`username`** 一致（工号）。
+
+**验收（Octop 单独）**
+
+- 启用 OIDC 且构建开了自动跳：访问 `/login` 自动进 Casdoor。
+- `/login?local=1` 仍有本地表单。
+- 未预建用户 Casdoor 登录 **失败**；预建用户首登成功，审计 **无** `user.sso_create`。
+
+---
+
+## 3. Casdoor / WeKnora（iframe 内单点）
+
+Octop **不向 iframe 传 JWT**。WeKnora 会话靠：**同一 Casdoor 会话** + WeKnora 应用 **自动登录（enableAutoSignin）**。
+
+| 项 | 要求 |
+|----|------|
+| WeKnora 应用 | Casdoor 上开启自动登录；回调 URL 与 WeKnora 部署一致 |
+| 嵌入 URL | `OCTOP_WEKNORA_EMBED_URL` 填 **`https://<weknora>/api/v1/auth/oidc/start`**（路径与现网一致，须员工浏览器可访问） |
+| 嵌入安全 | Octop 为 HTTPS 时，WeKnora 嵌入地址也须 HTTPS；检查 `frame-ancestors` / `frame-src`、Cookie `SameSite` |
+| 反例 | `X-Frame-Options: SAMEORIGIN` 或缺少 `frame-ancestors` 会导致 iframe 白屏或一直登录页 |
+
+---
+
+## 4. WeKnora 菜单：`ui.env` 与 publish
+
+真源是实例 **`ui.env`**，浏览器读同源 **`enterprise-ui/config.json`**。Git 只提交 **`config.example.json`**，**不要提交**实例 `config.json`。
+
+1. 准备实例文件，例如 `/etc/smc/octop-ui/<实例>/ui.env`：
+
+```text
+OCTOP_WEKNORA_EMBED_URL=https://kb.example.com/api/v1/auth/oidc/start
+```
+
+2. 对该中心**正在对外提供页面**的 Dashboard 静态根目录发布（不是只改 Git 工作区）：
+
+```bash
+python3 enterprise/octop-ui/publish_config.py \
+  --instance <实例> \
+  --env /etc/smc/octop-ui/<实例>/ui.env \
+  --dashboard-dir /path/to/serving/dashboard \
+  --verify-url https://<员工入口>/enterprise-ui/config.json
+```
+
+3. 若用 systemd **BindReadOnlyPaths** 挂载企业 dashboard，首次挂载见 [RUNBOOK.md](./RUNBOOK.md)。**日常只改 URL**：改 `ui.env` → 再 publish → 员工刷新；**不必**重建前端、**不必**重启 Octop（除非改了绑定目录或 unit）。
+
+4. 关闭知识库入口：将变量清空或设为无效 URL 后 publish（或发布 `weknoraEmbedUrl: null`）。
+
+**验收（配置）**
+
+- `GET https://<员工入口>/enterprise-ui/config.json` 返回 JSON，`weknoraEmbedUrl` 为上面的 `oidc/start` 绝对地址。
+- 无配置或 `null` 时侧栏无「知识库」，`/knowledge-bases` 为页面不存在。
+
+---
+
+## 5. 员工入口 Nginx
+
+- **仅反向代理**到该中心 Octop 监听端口（示例：`8091 → 127.0.0.1:18088`）。
+- **不要** include 旧网关的 `sub_filter`、`gateway-params.js`、`octop-casdoor-auto-login.js`、`/_weknora/*.js`。
+- `Host`、`X-Forwarded-*` 与 `OCTOP_PUBLIC_BASE_URL`、Casdoor 回调域名一致。
+
+---
+
+## 6. 推荐上线顺序
+
+1. 部署 Octop 构建并确认健康检查、`/api/auth/oauth/status` 中 OIDC 已启用。
+2. 配置 Casdoor Octop 应用。
+3. 验证 `/login` 自动进 Casdoor；`/login?local=1` 有本地表单。
+4. publish **`weknoraEmbedUrl: null`**，确认原功能不受影响、知识库入口隐藏。
+5. 配置 WeKnora + Casdoor 自动登录；填写 `OCTOP_WEKNORA_EMBED_URL` 为 `oidc/start`；publish。
+6. 已登录 Octop 的用户打开 **知识库**，iframe 内为 WeKnora 业务页（非 WeKnora 独立登录表单）。
+7. 记录实例 `ui.env` 路径、dashboard 目录、员工 URL、Casdoor 应用名（便于值班）。
+
+---
+
+## 7. 上线验收总表
+
+| # | 检查项 | 通过标准 |
+|---|--------|----------|
+| 1 | Octop OIDC | `/login` 自动进 Casdoor 并能登录 |
+| 2 | 登录页 | `/login?local=1` 有本地表单 |
+| 3 | config.json | 与 `ui.env` 一致，员工入口可 GET |
+| 4 | 知识库菜单 | 有权限用户见菜单；无配置时隐藏 |
+| 5 | iframe | 已登录 Octop 后打开知识库，WeKnora 已登录态 |
+| 6 | 新标签 | 工具条「新标签页打开」可单独打开同一 WeKnora 地址 |
+
+---
+
+## 8. 常见上线问题
+
+| 现象 | 优先查 |
+|------|--------|
+| `/login` 不自动跳 Casdoor | 管理端 OIDC 是否启用；前端是否为本分支构建 |
+| `config.json` 403 | publish 文件权限须 **0644**（见 RUNBOOK） |
+| iframe 一直 WeKnora 登录页 | `weknoraEmbedUrl` 是否 `oidc/start`；Casdoor 自动登录；是否已有 Casdoor 会话 |
+| iframe 空白 | 混合内容（HTTPS Octop + HTTP WeKnora）、`frame-ancestors`、浏览器第三方 Cookie |
+
+---
+
+## 9. 延伸阅读（非本文件职责）
+
+| 文档 | 用途 |
+|------|------|
+| [RUNBOOK.md](./RUNBOOK.md) | systemd 绑定、试点核对、改址与回退 |
+| [README.md](./README.md) | `config.example.json` 契约、前端文件清单 |
+| [CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md) | 定制源码列表、合上游 diff |
+| `octop-weknora-casdoor-entry-deployment/docs/部署报告-WeKnora嵌入.md` | 完整部署报告、§5 现网 Nginx、历史试点数据 |

@@ -322,6 +322,8 @@ class SsoService:
                 return self._error_redirect(frontend, "disabled")
             if exc.code is ErrorCode.SSO_IDENTITY_TAKEN:
                 return self._error_redirect(frontend, "identity_taken")
+            if exc.code is ErrorCode.SSO_USER_NOT_PROVISIONED:
+                return self._error_redirect(frontend, "not_provisioned")
             return self._error_redirect(frontend, "generic")
         except Exception:
             return self._error_redirect(frontend, "generic")
@@ -445,10 +447,12 @@ class SsoService:
             )
             token_response.raise_for_status()
             token = token_response.json()
-            id_token = token.get("id_token") if isinstance(token, dict) else None
+            if not isinstance(token, dict):
+                raise jwt.InvalidTokenError("token response is not an object")
+            id_token = token.get("id_token")
             if not isinstance(id_token, str):
                 raise jwt.InvalidTokenError("token response has no ID token")
-            return verify_id_token(
+            claims = verify_id_token(
                 id_token,
                 jwks_uri=jwks_uri,
                 issuer=self._endpoint(discovery, "issuer"),
@@ -456,6 +460,96 @@ class SsoService:
                 nonce=nonce,
                 httpx=client,
             )
+            claims = self._merge_userinfo_preferred_username(
+                claims, token=token, discovery=discovery, httpx=client
+            )
+            return self._merge_casdoor_preferred_username_from_get_user(
+                claims, provider=provider, httpx=client
+            )
+
+    @staticmethod
+    def _merge_userinfo_preferred_username(
+        claims: dict[str, Any],
+        *,
+        token: Mapping[str, Any],
+        discovery: Mapping[str, object],
+        httpx: httpx.Client,
+    ) -> dict[str, Any]:
+        """Fill ``preferred_username`` from UserInfo when the ID token omits it.
+
+        Casdoor often puts the login name only on UserInfo. Claim matching still
+        uses ``preferred_username`` only — this does not read ``name`` or email.
+        """
+        existing = claims.get("preferred_username")
+        if isinstance(existing, str) and existing.strip():
+            return claims
+        access_token = token.get("access_token")
+        if not isinstance(access_token, str) or not access_token:
+            return claims
+        userinfo_endpoint = discovery.get("userinfo_endpoint")
+        if not isinstance(userinfo_endpoint, str) or not userinfo_endpoint:
+            return claims
+        try:
+            response = httpx.get(
+                userinfo_endpoint,
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            logger.exception("OIDC UserInfo request failed")
+            return claims
+        if not isinstance(body, dict):
+            return claims
+        preferred = body.get("preferred_username")
+        if not isinstance(preferred, str) or not preferred.strip():
+            return claims
+        merged = dict(claims)
+        merged["preferred_username"] = preferred.strip()
+        return merged
+
+    def _merge_casdoor_preferred_username_from_get_user(
+        self,
+        claims: dict[str, Any],
+        *,
+        provider: SsoProviderRow,
+        httpx: httpx.Client,
+    ) -> dict[str, Any]:
+        """Resolve Casdoor login ``name`` via ``/api/get-user`` when OIDC omits preferred_username."""
+        existing = claims.get("preferred_username")
+        if isinstance(existing, str) and existing.strip():
+            return claims
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject.strip():
+            return claims
+        if provider.client_secret_enc is None:
+            return claims
+        issuer = provider.issuer.strip().rstrip("/")
+        if not issuer:
+            return claims
+        try:
+            secret = decrypt_secret(self._services.secret_repo, provider.client_secret_enc)
+            response = httpx.get(
+                f"{issuer}/api/get-user",
+                params={"userId": subject.strip()},
+                headers={"Authorization": f"Bearer {provider.client_id} {secret}"},
+            )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            logger.exception("Casdoor get-user request failed")
+            return claims
+        if not isinstance(body, dict) or body.get("status") == "error":
+            return claims
+        data = body.get("data")
+        if not isinstance(data, dict):
+            return claims
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip():
+            return claims
+        merged = dict(claims)
+        merged["preferred_username"] = name.strip()
+        return merged
 
     @staticmethod
     def _string(

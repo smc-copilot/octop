@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Publish instance-private enterprise-ui/config.json from a ui.env file.
+"""Publish instance-private enterprise-ui/config.json from ui.env + config.example.json.
 
-Reads only the named instance env (not OCTOP_HOME/env). Writes
-``{"weknoraEmbedUrl": <url or null>}`` atomically into the instance
-Dashboard directory. Invalid addresses are published as closed and reported
-to the operator.
+Reads only the named instance env (not OCTOP_HOME/env). Loads the schema from
+``config.example.json``, fills fields from ui.env, and atomically writes
+``config.json`` into the instance Dashboard directory.
 """
 
 from __future__ import annotations
@@ -16,17 +15,29 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-VARIABLE = "OCTOP_WEKNORA_EMBED_URL"
-CONFIG_RELATIVE = Path("enterprise-ui") / "config.json"
 REFUSED_ENV_NAME = "env"
+CONFIG_DIR = Path("enterprise-ui")
+EXAMPLE_NAME = "config.example.json"
+CONFIG_NAME = "config.json"
+CONFIG_RELATIVE = CONFIG_DIR / CONFIG_NAME
+EXAMPLE_RELATIVE = CONFIG_DIR / EXAMPLE_NAME
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BUNDLED_EXAMPLE = REPO_ROOT / "dashboard" / "public" / EXAMPLE_RELATIVE
+
+# JSON field -> ui.env variable (extend when adding menus in config.example.json).
+FIELD_ENV_MAP: dict[str, str] = {
+    "weknoraEmbedUrl": "OCTOP_WEKNORA_EMBED_URL",
+}
+
+VARIABLE = FIELD_ENV_MAP["weknoraEmbedUrl"]
+
 # World-readable so the Octop service user can serve the overlay JSON.
-# mkstemp defaults to 0600, which would 403 the browser fetch.
 CONFIG_FILE_MODE = 0o644
 
 UrlOpen = Callable[..., Any]
@@ -52,9 +63,9 @@ def _unquote(value: str) -> str:
     return value
 
 
-def parse_ui_env(text: str) -> str | None:
-    """Return the last OCTOP_WEKNORA_EMBED_URL assignment, or None if omitted."""
-    found: str | None = None
+def parse_ui_env_variables(text: str) -> dict[str, str]:
+    """Return the last assignment for each key in the ui.env file."""
+    found: dict[str, str] = {}
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -64,18 +75,24 @@ def parse_ui_env(text: str) -> str | None:
         if "=" not in line:
             continue
         key, _, value = line.partition("=")
-        if key.strip() != VARIABLE:
+        key = key.strip()
+        if not key:
             continue
-        found = _unquote(value.strip())
+        found[key] = _unquote(value.strip())
     return found
 
 
-def classify_embed_url(raw: str | None) -> tuple[str | None, str | None]:
-    """Return ``(url_or_none, error_category_or_none)``.
+def parse_ui_env(text: str) -> str | None:
+    """Return the last OCTOP_WEKNORA_EMBED_URL assignment, or None if omitted."""
+    variables = parse_ui_env_variables(text)
+    raw = variables.get(VARIABLE)
+    if raw is None:
+        return None
+    return raw.strip() or None
 
-    Missing / blank is a clean disable (no error). Invalid values disable
-    the entry and set an error category for the operator report.
-    """
+
+def classify_embed_url(raw: str | None) -> tuple[str | None, str | None]:
+    """Return ``(url_or_none, error_category_or_none)``."""
     if raw is None:
         return None, None
     trimmed = raw.strip()
@@ -102,9 +119,73 @@ def classify_embed_url(raw: str | None) -> tuple[str | None, str | None]:
     return trimmed, None
 
 
-def write_config_atomic(path: Path, embed_url: str | None) -> None:
+def load_example_schema(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        msg = f"config.example.json is missing or invalid: {path}"
+        raise PublishError(msg) from exc
+    if not isinstance(data, dict):
+        raise PublishError(f"config.example.json must be a JSON object: {path}")
+    return data
+
+
+def resolve_example_path(dashboard_dir: Path) -> Path:
+    in_dashboard = dashboard_dir / EXAMPLE_RELATIVE
+    if in_dashboard.is_file():
+        return in_dashboard
+    if BUNDLED_EXAMPLE.is_file():
+        return BUNDLED_EXAMPLE
+    raise PublishError(
+        f"config.example.json not found under {dashboard_dir / CONFIG_DIR} "
+        f"and bundled template missing at {BUNDLED_EXAMPLE}"
+    )
+
+
+def ensure_example_in_dashboard(dashboard_dir: Path, example_path: Path) -> Path:
+    """Copy schema into the dashboard tree when absent (e.g. first publish)."""
+    dest = dashboard_dir / EXAMPLE_RELATIVE
+    if dest.is_file():
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(example_path.read_text(encoding="utf-8"), encoding="utf-8")
+    return dest
+
+
+def build_payload_from_template(
+    template: Mapping[str, Any],
+    env_variables: Mapping[str, str],
+    *,
+    instance: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    payload: dict[str, Any] = {}
+    errors: list[dict[str, Any]] = []
+    for field, default in template.items():
+        env_name = FIELD_ENV_MAP.get(field)
+        if env_name is None:
+            payload[field] = default
+            continue
+        raw = env_variables.get(env_name)
+        if raw is None or not str(raw).strip():
+            payload[field] = None
+            continue
+        url, category = classify_embed_url(raw)
+        payload[field] = url
+        if category:
+            errors.append(
+                {
+                    "instance": instance,
+                    "variable": env_name,
+                    "field": field,
+                    "category": category,
+                }
+            )
+    return payload, errors
+
+
+def write_config_atomic(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({"weknoraEmbedUrl": embed_url}, ensure_ascii=False) + "\n"
+    body = json.dumps(dict(payload), ensure_ascii=False) + "\n"
     fd, tmp_name = tempfile.mkstemp(
         prefix=".config.json.",
         suffix=".tmp",
@@ -112,7 +193,7 @@ def write_config_atomic(path: Path, embed_url: str | None) -> None:
     )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(payload)
+            handle.write(body)
             handle.flush()
             os.fsync(handle.fileno())
         if os.name == "posix":
@@ -126,7 +207,7 @@ def write_config_atomic(path: Path, embed_url: str | None) -> None:
 
 def verify_published(
     verify_url: str,
-    expected: str | None,
+    expected: Mapping[str, Any],
     *,
     timeout: float,
     urlopen: UrlOpen,
@@ -147,12 +228,11 @@ def verify_published(
         data = json.loads(body)
     except json.JSONDecodeError:
         return {"status": "failed"}
-    if not isinstance(data, dict) or "weknoraEmbedUrl" not in data:
+    if not isinstance(data, dict):
         return {"status": "mismatch"}
-    observed = data.get("weknoraEmbedUrl")
-    if observed == expected:
+    if data == dict(expected):
         return {"status": "matched"}
-    return {"status": "mismatch", "observed": observed}
+    return {"status": "mismatch", "observed": data}
 
 
 def publish(
@@ -170,30 +250,34 @@ def publish(
             "pass the instance ui.env instead"
         )
 
-    raw: str | None = None
+    bundled = resolve_example_path(dashboard_dir)
+    example_in_tree = ensure_example_in_dashboard(dashboard_dir, bundled)
+    template = load_example_schema(example_in_tree)
+
+    env_variables: dict[str, str] = {}
     if env_path is not None and env_path.is_file():
-        raw = parse_ui_env(env_path.read_text(encoding="utf-8"))
-    embed_url, config_error = classify_embed_url(raw)
+        env_variables = parse_ui_env_variables(env_path.read_text(encoding="utf-8"))
+
+    payload, field_errors = build_payload_from_template(
+        template, env_variables, instance=instance
+    )
+    embed_url = payload.get("weknoraEmbedUrl")
 
     result: dict[str, Any] = {
         "ok": False,
         "instance": instance,
         "action": "enable" if embed_url else "disable",
         "weknoraEmbedUrl": embed_url,
-        "config_error": None,
+        "payload": payload,
+        "config_error": field_errors[0] if len(field_errors) == 1 else None,
+        "config_errors": field_errors,
         "write": {"path": str(dashboard_dir / CONFIG_RELATIVE), "status": "pending"},
         "verify": {"status": "unknown"},
     }
-    if config_error:
-        result["config_error"] = {
-            "instance": instance,
-            "variable": VARIABLE,
-            "category": config_error,
-        }
 
     dest = dashboard_dir / CONFIG_RELATIVE
     try:
-        write_config_atomic(dest, embed_url)
+        write_config_atomic(dest, payload)
     except OSError as exc:
         result["write"] = {"path": str(dest), "status": "failed", "error": type(exc).__name__}
         return result
@@ -202,7 +286,7 @@ def publish(
     if verify_url:
         result["verify"] = verify_published(
             verify_url,
-            embed_url,
+            payload,
             timeout=timeout,
             urlopen=urlopen,
         )
@@ -221,7 +305,7 @@ def _exit_code(result: dict[str, Any]) -> int:
         return 1
     if result["verify"]["status"] in {"mismatch", "failed"}:
         return 1
-    if result.get("config_error"):
+    if result.get("config_errors"):
         return 2
     return 0
 

@@ -207,6 +207,7 @@
     "PUBLISHED_EXPERT_ALREADY_EXISTS": "该专家已发布为「{{name}}」，请改为刷新已发布模板。",
     "OIDC_BAD_REQUEST": "OIDC 请求无效：{{detail}}",
     "SSO_IDENTITY_TAKEN": "该登录身份已绑定到其他 Octop 账号。",
+    "SSO_USER_NOT_PROVISIONED": "本实例尚未为您预建 Octop 账号。请联系管理员创建工号用户后再使用 Casdoor 登录。",
     "SSO_UNBIND_REQUIRES_PASSWORD": "请先设置密码再解绑单点登录。",
     "LDAP_BAD_REQUEST": "LDAP 配置无效：{{detail}}",
     "LDAP_UNAVAILABLE": "LDAP 目录服务不可用。请检查服务器地址与绑定凭证。",
@@ -6315,6 +6316,7 @@
       "invalid_token": "身份提供商返回了无效令牌。",
       "exchange": "无法验证身份提供商登录。",
       "identity_taken": "该登录身份已绑定到其他 Octop 账号。",
+      "not_provisioned": "本实例尚未为您预建 Octop 账号。请联系管理员创建工号用户后再使用 Casdoor 登录。",
       "generic": "单点登录失败，请重试。"
     },
     "providerKind": {

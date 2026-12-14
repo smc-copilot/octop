@@ -302,91 +302,23 @@ class UserManager:
             display_name = _claim_display_name(claims)
 
             if row is None:
-                loop = asyncio.get_running_loop()
-                registration_policy = await loop.run_in_executor(
-                    None, load_registration_policy, self._services.settings_repo
-                )
-                registration_email = (
-                    validate_registration_email(
-                        claims.get("email") if isinstance(claims.get("email"), str) else None,
-                        registration_policy,
+                provider = self._services.sso_repo.get_by_id(provider_id)
+                if provider is not None and provider.kind == "oidc":
+                    return self._claim_oidc_sso_user(
+                        provider_id=provider_id,
+                        subject=subject,
+                        claims=claims,
+                        email=email,
                     )
-                    if registration_policy.email_required
-                    else email
+                return await self._jit_provision_sso_user(
+                    provider_id=provider_id,
+                    subject=subject,
+                    claims=claims,
+                    email=email,
+                    display_name=display_name,
                 )
-                from octop.infra.db.repos.user_roles import seeded_user_role_assignment
 
-                assignment = seeded_user_role_assignment(self._services.db)
-                sso_role_id = assignment[0] if assignment else Role.USER
-                sso_role_name = assignment[1] if assignment else None
-                sso_permissions = list(assignment[2]) if assignment else []
-                sso_policies = list(assignment[3]) if assignment else []
-                for attempt in range(3):
-                    if registration_email is not None:
-                        email_owner = self._services.user_repo.get_by_email(registration_email)
-                        if email_owner is not None:
-                            if registration_policy.email_required:
-                                raise OctopError(
-                                    ErrorCode.EMAIL_TAKEN, error_message("EMAIL_TAKEN")
-                                )
-                            registration_email = None
-                    username = allocate_username(self._services.user_repo, claims, subject)
-                    try:
-                        uid = self._services.user_repo.create(
-                            username=username,
-                            password_hash=None,
-                            role=sso_role_id,
-                            display_name=display_name,
-                            email=registration_email,
-                            sso_provider_id=provider_id,
-                            sso_subject=subject,
-                            permissions=sso_permissions,
-                            role_name=sso_role_name,
-                        )
-                        if sso_policies:
-                            self._services.user_policy_repo.merge(uid, dict(sso_policies))
-                        self._services.user_repo.upsert_sso_identity(
-                            uid, provider_id=provider_id, subject=subject
-                        )
-                    except Exception as exc:
-                        if not _is_unique_violation(exc):
-                            raise
-                        row = self._services.user_repo.get_by_sso(provider_id, subject)
-                        if row is not None:
-                            break
-                        if (
-                            registration_policy.email_required
-                            and registration_email is not None
-                            and is_email_unique_violation(exc)
-                        ):
-                            email_owner = await loop.run_in_executor(
-                                None,
-                                self._services.user_repo.get_by_email,
-                                registration_email,
-                            )
-                            if email_owner is not None:
-                                raise OctopError(
-                                    ErrorCode.EMAIL_TAKEN, error_message("EMAIL_TAKEN")
-                                ) from exc
-                        if attempt == 2:
-                            raise
-                        await asyncio.sleep(0.01 * (attempt + 1))
-                    else:
-                        user = User(
-                            id=uid,
-                            username=username,
-                            role=sso_role_id,
-                            display_name=display_name,
-                            permissions=list(sso_permissions),
-                        )
-                        self._users[username] = user
-                        self.notify_user_created()
-                        self._services.audit_repo.write(
-                            actor=username, action="user.sso_create", target=username
-                        )
-                        return user
-
-            assert row is not None  # The retry loop either returns, raises, or finds this identity.
+            assert row is not None
             if row.disabled:
                 raise OctopError(ErrorCode.USER_DISABLED, "user is disabled")
             if email is not None:
@@ -410,6 +342,192 @@ class UserManager:
                 self._users[row.username] = user
                 return user
             return cached_user
+
+    def _claim_oidc_sso_user(
+        self,
+        *,
+        provider_id: int,
+        subject: str,
+        claims: dict[str, Any],
+        email: str | None,
+    ) -> User:
+        """Bind OIDC ``sub`` to a pre-created passwordless user (no JIT).
+
+        OIDC is login-only: do not copy IdP ``name`` into Octop ``display_name``.
+        """
+        preferred = claims.get("preferred_username")
+        if not isinstance(preferred, str) or not preferred.strip():
+            raise OctopError(
+                ErrorCode.SSO_USER_NOT_PROVISIONED,
+                error_message("SSO_USER_NOT_PROVISIONED"),
+            )
+        candidates = self._services.user_repo.list_oidc_claim_candidates(
+            provider_id, preferred.strip()
+        )
+        if len(candidates) != 1:
+            raise OctopError(
+                ErrorCode.SSO_USER_NOT_PROVISIONED,
+                error_message("SSO_USER_NOT_PROVISIONED"),
+            )
+        row = candidates[0]
+        if row.disabled:
+            raise OctopError(ErrorCode.USER_DISABLED, "user is disabled")
+        owner = self._services.user_repo.get_by_sso(provider_id, subject)
+        if owner is not None and owner.id != row.id:
+            raise OctopError(
+                ErrorCode.SSO_IDENTITY_TAKEN,
+                "this identity is already linked to another user",
+            )
+        if email is not None:
+            email_owner = self._services.user_repo.get_by_email(email)
+            if email_owner is not None and email_owner.id != row.id:
+                email = None
+        try:
+            self._services.user_repo.upsert_sso_identity(
+                row.id, provider_id=provider_id, subject=subject
+            )
+        except Exception as exc:
+            if _is_unique_violation(exc):
+                raise OctopError(
+                    ErrorCode.SSO_IDENTITY_TAKEN,
+                    "this identity is already linked to another user",
+                ) from exc
+            raise
+        self._services.user_repo.update_sso_profile(
+            row.id,
+            email=email,
+        )
+        self._services.audit_repo.write(
+            actor=row.username, action="user.sso_bind", target=row.username
+        )
+        self.notify_user_created()
+        cached = self._users.get(row.username)
+        if cached is None:
+            user = User(
+                id=row.id,
+                username=row.username,
+                role=str(row.role),
+                display_name=row.display_name,
+                locale=normalize_locale(row.locale),
+                permissions=list(row.permissions),
+            )
+            self._users[row.username] = user
+            return user
+        return cached
+
+    async def _jit_provision_sso_user(
+        self,
+        *,
+        provider_id: int,
+        subject: str,
+        claims: dict[str, Any],
+        email: str | None,
+        display_name: str | None,
+    ) -> User:
+        loop = asyncio.get_running_loop()
+        registration_policy = await loop.run_in_executor(
+            None, load_registration_policy, self._services.settings_repo
+        )
+        registration_email = (
+            validate_registration_email(
+                claims.get("email") if isinstance(claims.get("email"), str) else None,
+                registration_policy,
+            )
+            if registration_policy.email_required
+            else email
+        )
+        from octop.infra.db.repos.user_roles import seeded_user_role_assignment
+
+        assignment = seeded_user_role_assignment(self._services.db)
+        sso_role_id = assignment[0] if assignment else Role.USER
+        sso_role_name = assignment[1] if assignment else None
+        sso_permissions = list(assignment[2]) if assignment else []
+        sso_policies = list(assignment[3]) if assignment else []
+        row = None
+        for attempt in range(3):
+            if registration_email is not None:
+                email_owner = self._services.user_repo.get_by_email(registration_email)
+                if email_owner is not None:
+                    if registration_policy.email_required:
+                        raise OctopError(ErrorCode.EMAIL_TAKEN, error_message("EMAIL_TAKEN"))
+                    registration_email = None
+            username = allocate_username(self._services.user_repo, claims, subject)
+            try:
+                uid = self._services.user_repo.create(
+                    username=username,
+                    password_hash=None,
+                    role=sso_role_id,
+                    display_name=display_name,
+                    email=registration_email,
+                    sso_provider_id=provider_id,
+                    sso_subject=subject,
+                    permissions=sso_permissions,
+                    role_name=sso_role_name,
+                )
+                if sso_policies:
+                    self._services.user_policy_repo.merge(uid, dict(sso_policies))
+                self._services.user_repo.upsert_sso_identity(
+                    uid, provider_id=provider_id, subject=subject
+                )
+            except Exception as exc:
+                if not _is_unique_violation(exc):
+                    raise
+                row = self._services.user_repo.get_by_sso(provider_id, subject)
+                if row is not None:
+                    break
+                if (
+                    registration_policy.email_required
+                    and registration_email is not None
+                    and is_email_unique_violation(exc)
+                ):
+                    email_owner = await loop.run_in_executor(
+                        None,
+                        self._services.user_repo.get_by_email,
+                        registration_email,
+                    )
+                    if email_owner is not None:
+                        raise OctopError(
+                            ErrorCode.EMAIL_TAKEN, error_message("EMAIL_TAKEN")
+                        ) from exc
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.01 * (attempt + 1))
+            else:
+                user = User(
+                    id=uid,
+                    username=username,
+                    role=sso_role_id,
+                    display_name=display_name,
+                    permissions=list(sso_permissions),
+                )
+                self._users[username] = user
+                self.notify_user_created()
+                self._services.audit_repo.write(
+                    actor=username, action="user.sso_create", target=username
+                )
+                return user
+
+        assert row is not None
+        if row.disabled:
+            raise OctopError(ErrorCode.USER_DISABLED, "user is disabled")
+        if email is not None:
+            email_owner = self._services.user_repo.get_by_email(email)
+            if email_owner is not None and email_owner.id != row.id:
+                email = None
+        self._services.user_repo.update_sso_profile(row.id, email=email)
+        cached_user = self._users.get(row.username)
+        if cached_user is None:
+            user = User(
+                id=row.id,
+                username=row.username,
+                role=str(row.role),
+                display_name=row.display_name,
+                locale=normalize_locale(row.locale),
+                permissions=list(row.permissions),
+            )
+            self._users[row.username] = user
+            return user
+        return cached_user
 
     async def bind_sso_identity(
         self,

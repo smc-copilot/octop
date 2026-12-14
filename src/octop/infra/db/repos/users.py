@@ -259,6 +259,27 @@ class UserRepo:
             ).fetchall()
         return map_rows(rows, UserRow)
 
+    def list_oidc_claim_candidates(
+        self, oidc_provider_id: int, username: str
+    ) -> builtins.list[UserRow]:
+        """Passwordless users eligible for first OIDC login claim (no JIT)."""
+        text = username.strip()
+        if not text:
+            return []
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT u.* FROM users u "
+                "WHERE u.password_hash IS NULL "
+                "AND u.disabled = 0 "
+                "AND lower(u.username) = lower(?) "
+                "AND NOT EXISTS ("
+                "SELECT 1 FROM user_sso_identities i "
+                "WHERE i.user_id = u.id AND i.provider_id = ?"
+                ")",
+                (text, oidc_provider_id),
+            ).fetchall()
+        return map_rows(rows, UserRow)
+
     def list_sso_identities(self, user_id: int) -> builtins.list[UserSsoIdentityRow]:
         with self._db.connect() as conn:
             rows = conn.execute(

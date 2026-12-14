@@ -63,10 +63,6 @@ import { isDesktopShell } from "../../utils/desktopBridge";
 // ping-ponging between /login and /chat.
 let desktopAutoLoginTried = false;
 
-/** Enterprise pilot: open /login → redirect to OIDC (e.g. Casdoor). Build-time only. */
-const oidcAutoLoginEnabled =
-  import.meta.env.VITE_OCTOP_OIDC_AUTO_LOGIN === "true";
-
 function isLocalLoginQuery(raw: string | null): boolean {
   if (raw === null) return false;
   const value = raw.trim().toLowerCase();
@@ -270,6 +266,7 @@ export default function LoginPage() {
     const code = searchParams.get("oidc_error");
     if (!code) return;
     if (notifySsoOpener({ ok: false, error: code })) return;
+    setSsoLoadingKind(null);
     message.error(
       t(`login.oidcError.${code}`, {
         defaultValue: t("login.oidcError.generic"),
@@ -421,7 +418,7 @@ export default function LoginPage() {
   };
 
   useEffect(() => {
-    if (!oidcAutoLoginEnabled || oidcAutoLoginAttemptedRef.current) return;
+    if (oidcAutoLoginAttemptedRef.current) return;
     if (isSsoPopup()) return;
     if (searchParams.get("oidc_error")) return;
     if (localLoginPage) return;
