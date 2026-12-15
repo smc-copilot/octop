@@ -64,8 +64,6 @@ import styles from "./AvatarDropdown.module.less";
 
 const AccountSecurityDrawer = lazy(() => import("./AccountSecurityDrawer"));
 
-const GITHUB_URL = "https://github.com/TencentCloud/Octop";
-const HELP_FEEDBACK_URL = "https://octop.cloud";
 const APP_OAUTH_KINDS = new Set(["feishu", "dingtalk", "wecom"]);
 
 function oauthProviderIcon(kind: string): ReactNode {
