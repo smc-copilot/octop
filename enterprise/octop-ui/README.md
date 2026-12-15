@@ -4,7 +4,7 @@
 
 前端适配直接改本分支的 `dashboard/` 源码，不以补丁文件回并上游主干。构建仍使用 Dashboard 现有脚本；**不要把未确认的 Vite `base` 写进构建配置**。
 
-合入上游前对照 **[CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md)**（定制文件清单、现场配置、升级验收）。Casdoor OIDC 禁 JIT、认领预建用户见 **[OIDC-CASDOOR.md](./OIDC-CASDOOR.md)**。
+合入上游前对照 **[CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md)**（定制文件清单、现场配置、升级验收）。Casdoor OIDC 禁 JIT、认领预建用户见 **[OIDC-CASDOOR.md](./OIDC-CASDOOR.md)**。门户代员工登记自定义 MCP（WeKnora 为案例）见 **[MCP-PROVISION.md](./MCP-PROVISION.md)**。
 
 ## 配置契约
 

@@ -211,6 +211,18 @@ class UserRepo:
             r = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         return UserRow.from_row(r) if r else None
 
+    def list_by_username_case_insensitive(self, username: str) -> builtins.list[UserRow]:
+        """Users matching ``username`` case-insensitively (admin ``as_username`` APIs only)."""
+        text = username.strip()
+        if not text:
+            return []
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM users WHERE lower(username) = lower(?)",
+                (text,),
+            ).fetchall()
+        return map_rows(rows, UserRow)
+
     def get_by_sso(self, provider_id: int, subject: str) -> UserRow | None:
         with self._db.connect() as conn:
             r = conn.execute(

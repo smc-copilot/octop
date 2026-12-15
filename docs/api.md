@@ -558,6 +558,7 @@ for non-`/` paths.
 | `POST`   | `/connectors/oauth/start` | user | start OAuth (catalog or custom MCP via `target`) |
 | `POST`   | `/connectors/oauth/{kind}/start` | user | legacy catalog OAuth start |
 | `PUT`    | `/connectors/custom-mcp` | user | save custom MCP server map |
+| `PUT`    | `/connectors/custom-mcp/servers/{name}` | user | upsert one Streamable HTTP server (admin `?as_username=` or `?as_user=`; does not replace the rest of the map) |
 | `PATCH`  | `/connectors/custom-mcp/servers/{name}` | user | patch `enabled` / `default_open` on one server |
 | `POST`   | `/connectors/custom-mcp/test` | user | probe a custom MCP server (inline spec or saved name) |
 | `GET`    | `/connectors/oauth/callback` | public | OAuth redirect target |

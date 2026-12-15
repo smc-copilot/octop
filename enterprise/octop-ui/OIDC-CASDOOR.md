@@ -2,7 +2,7 @@
 
 合入上游 Octop 新版本时，用本文对照 **OIDC 登录与开户** 相对上游的差异。路径 B（WeKnora 嵌入、登录页自动跳 Casdoor）见 [CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md)；上线顺序见 [DEPLOYMENT.md](./DEPLOYMENT.md)。
 
-**不在本文范围：** NocoBase 门户、Router 换票、Casdoor 应用授权、专家授权建户（门户仍通过 `POST /api/users` 调 Octop 管理 API，行为不变）。
+**不在本文范围：** NocoBase 门户、Router 换票、Casdoor 应用授权、专家授权建户（门户仍通过 `POST /api/users` 调 Octop 管理 API，行为不变）。代员工登记自定义 MCP 见 **[MCP-PROVISION.md](./MCP-PROVISION.md)**（与 iframe 知识库菜单无关）。
 
 ---
 

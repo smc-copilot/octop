@@ -4,7 +4,7 @@
 
 交付包中的试点记录与 Casdoor/WeKnora 登录验收见：`octop-weknora-casdoor-entry-deployment/docs/部署报告-WeKnora嵌入.md` §3.1（不在本仓库内）。
 
-Casdoor OIDC：**禁止 JIT 自动开户**，仅 **预建工号用户** 在 **首次 OIDC 登录** 时绑定 `user_sso_identities`（细节见 **[OIDC-CASDOOR.md](./OIDC-CASDOOR.md)**）。员工账户仍由管理端 / **NocoBase 专家授权** `POST /api/users` 预建。登录页自动跳 Casdoor、WeKnora 路径 B **保持**。
+Casdoor OIDC：**禁止 JIT 自动开户**，仅 **预建工号用户** 在 **首次 OIDC 登录** 时绑定 `user_sso_identities`（细节见 **[OIDC-CASDOOR.md](./OIDC-CASDOOR.md)**）。员工账户仍由管理端 / **NocoBase 专家授权** `POST /api/users` 预建。登录页自动跳 Casdoor、WeKnora 路径 B **保持**。门户给员工登记 Agent 用的知识库 MCP（通用自定义 MCP，非目录 `kind=weknora`）见 **[MCP-PROVISION.md](./MCP-PROVISION.md)**。合上游策略：**只增路由/方法、无 migration、不改现有 PUT/PATCH 语义**（评估见该文 §9）。
 
 ## 源码改动（须合并/回归）
 
@@ -18,6 +18,8 @@ Casdoor OIDC：**禁止 JIT 自动开户**，仅 **预建工号用户** 在 **�
 | `dashboard/src/pages/KnowledgeBases/` | 原生页保留、路由不挂载 | 勿误删；回退企业壳时上游路由可能恢复 |
 | `dashboard/src/pages/Login/index.tsx` | 管理端启用 OIDC 后 `/login` 自动跳 Casdoor | 合并登录页时保留该跳转与 `?local=1` 跳过；勿加 `prompt=login` |
 | `enterprise/octop-ui/publish_config.py` 及本目录模板 | 实例 `ui.env` → `config.json` 发布 | 工具脚本按企业目录整体保留 |
+| `src/octop/infra/connectors/service.py`（`upsert_custom_server`） | **追加**单条自定义 MCP upsert，不整表覆盖 | 新方法放文件后部；勿改 `put_custom_servers` 替换语义 |
+| `src/octop/api/routers/connectors.py`（`PUT .../custom-mcp/servers/{name}`） | 管理员 `as_user` 代员工写入一条 Streamable HTTP MCP | 紧挨现有 PATCH；勿改 `put_custom_mcp` |
 
 历史企业个性化（同分支其他提交，合并时一并核对）：如 `AvatarDropdown`、文案等，见 `git log --oneline --grep=企业个性化` 或本分支相对 `develop` 的 diff。
 

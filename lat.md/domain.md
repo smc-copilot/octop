@@ -52,6 +52,8 @@ HTTP surface is `api/routers/connectors.py`. Agent start assembles MCP servers f
 
 Chat turns merge selected servers in [[src/octop/infra/gateway/process/processor.py#GlobalProcessor#_resolve_turn_mcp_servers]] and load them with [[src/octop/infra/agents/manager.py#AgentManager#prepare_chat_mcp]].
 
+Catalog connectors (including `kind=weknora`) are Octop-owned tool adapters. Custom MCP is a generic Streamable HTTP registration: Octop does not subset the remote tool list. Enterprise employee provisioning upserts one custom MCP via admin `as_user` ([[decisions#Admin as_user custom MCP upsert]]); it must not also create the catalog WeKnora instance.
+
 ## Users and auth
 
 [[src/octop/infra/users/manager.py#UserManager]] owns password hashing, roles, and preferences (including locale). Dashboard/API auth is JWT via `api/deps.py` and middleware.

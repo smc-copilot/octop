@@ -418,6 +418,45 @@ def test_put_and_expand_custom_mcp(svc: ConnectorService, db: SqlitePool):
     assert set(svc.list_active_mcp_server_names(uid)) == {"deepwiki", "local"}
 
 
+def test_upsert_custom_server_keeps_other_names(svc: ConnectorService, db: SqlitePool):
+    # @lat: [[tests#Admin as_user custom MCP upsert]]
+    uid = _ensure_user(db)
+    svc.put_custom_servers(
+        uid,
+        {
+            "keep-me": {
+                "transport": "streamable_http",
+                "url": "https://keep.example.com/mcp",
+            }
+        },
+    )
+    servers = svc.upsert_custom_server(
+        uid,
+        "weknora",
+        {
+            "transport": "streamable_http",
+            "url": "https://kb.example.com/mcp/ep1",
+            "headers": {"Authorization": "Bearer secret-token"},
+            "display_name": "知识库",
+        },
+    )
+    assert set(servers) == {"keep-me", "weknora"}
+    assert servers["weknora"]["url"] == "https://kb.example.com/mcp/ep1"
+    updated = svc.upsert_custom_server(
+        uid,
+        "weknora",
+        {
+            "transport": "streamable_http",
+            "url": "https://kb.example.com/mcp/ep2",
+            "headers": {"Authorization": "Bearer rotated"},
+            "display_name": "知识库",
+        },
+    )
+    assert set(updated) == {"keep-me", "weknora"}
+    assert updated["weknora"]["url"] == "https://kb.example.com/mcp/ep2"
+    assert updated["weknora"]["headers"]["Authorization"] == "Bearer rotated"
+
+
 def test_put_empty_servers_deletes_parent_row(svc: ConnectorService, db: SqlitePool):
     uid = _ensure_user(db)
     svc.put_custom_servers(
@@ -647,3 +686,104 @@ async def test_ensure_fresh_custom_servers_keeps_valid_token_when_refresh_fails(
     preview = svc.get_custom_servers_for_api(uid)
     assert preview["srv"]["oauth"]["configured"] is True
     assert svc.get_custom_servers(uid)["srv"]["oauth"]["access_token"] == "still-valid"
+
+
+def test_upsert_spec_token_becomes_bearer_and_wins_over_headers() -> None:
+    from octop.api.routers.connectors import CustomMcpServerUpsertBody, _upsert_custom_mcp_spec
+
+    spec = _upsert_custom_mcp_spec(
+        CustomMcpServerUpsertBody(
+            url="https://kb.example.com/mcp/ep1",
+            token="secret-token",
+            headers={"Authorization": "Bearer stale", "X-Extra": "1"},
+            display_name="知识库",
+        )
+    )
+    assert spec["transport"] == "streamable_http"
+    assert spec["headers"]["Authorization"] == "Bearer secret-token"
+    assert spec["headers"]["X-Extra"] == "1"
+    assert spec["display_name"] == "知识库"
+    assert spec["enabled"] is True
+
+
+def test_upsert_spec_rejects_stdio_and_missing_auth() -> None:
+    from octop.api.routers.connectors import CustomMcpServerUpsertBody, _upsert_custom_mcp_spec
+    from octop.infra.errors import ErrorCode, OctopError
+
+    with pytest.raises(OctopError) as stdio:
+        _upsert_custom_mcp_spec(
+            CustomMcpServerUpsertBody(
+                url="https://kb.example.com/mcp/ep1",
+                token="x",
+                transport="stdio",
+            )
+        )
+    assert stdio.value.code == ErrorCode.CONNECTOR_INVALID_CREDENTIALS
+
+    with pytest.raises(OctopError) as missing:
+        _upsert_custom_mcp_spec(CustomMcpServerUpsertBody(url="https://kb.example.com/mcp/ep1"))
+    assert missing.value.code == ErrorCode.CONNECTOR_INVALID_CREDENTIALS
+
+
+def test_resolve_admin_target_user_requires_admin() -> None:
+    from types import SimpleNamespace
+
+    from octop.api.common.admin_acting import resolve_admin_target_user
+    from octop.infra.errors import ErrorCode, OctopError
+
+    actor = SimpleNamespace(id=2, is_admin=False, username="alice")
+    with pytest.raises(OctopError) as denied:
+        resolve_admin_target_user(actor, SimpleNamespace(), as_user=9)
+    assert denied.value.code == ErrorCode.FORBIDDEN
+
+    admin = SimpleNamespace(id=1, is_admin=True, username="admin")
+    empty_repo = SimpleNamespace(list_by_username_case_insensitive=lambda _n: [])
+    missing_server = SimpleNamespace(
+        services=SimpleNamespace(user_repo=empty_repo),
+        user_manager=SimpleNamespace(get_by_id=lambda _uid: None),
+    )
+    with pytest.raises(OctopError) as missing:
+        resolve_admin_target_user(admin, missing_server, as_user=999)
+    assert missing.value.code == ErrorCode.NOT_FOUND
+
+    target = SimpleNamespace(id=9, username="emp001")
+
+    def _get_by_id(uid: int) -> object | None:
+        return target if uid == 9 else None
+
+    rows = [target]
+
+    ok_server = SimpleNamespace(
+        services=SimpleNamespace(
+            user_repo=SimpleNamespace(
+                list_by_username_case_insensitive=lambda name: (
+                    rows if str(name).casefold() == "emp001" else []
+                )
+            )
+        ),
+        user_manager=SimpleNamespace(get_by_id=_get_by_id),
+    )
+    assert resolve_admin_target_user(admin, ok_server, as_user=9) is target
+    assert resolve_admin_target_user(admin, ok_server, as_username="emp001") is target
+    assert resolve_admin_target_user(admin, ok_server, as_username="EMP001") is target
+    assert resolve_admin_target_user(admin, ok_server) is admin
+
+    with pytest.raises(OctopError) as both:
+        resolve_admin_target_user(admin, ok_server, as_user=9, as_username="emp001")
+    assert both.value.code == ErrorCode.SLASH_BAD_ARGS
+    assert both.value.status == 400
+
+
+def test_redact_custom_mcp_api_servers_does_not_mutate_stored_headers() -> None:
+    from octop.api.routers.connectors import _redact_custom_mcp_api_servers
+
+    stored = {
+        "weknora": {
+            "transport": "streamable_http",
+            "url": "https://kb.example.com/mcp/ep1",
+            "headers": {"Authorization": "Bearer secret-token"},
+        }
+    }
+    redacted = _redact_custom_mcp_api_servers(stored)
+    assert redacted["weknora"]["headers"]["Authorization"] == "Bearer ***"
+    assert stored["weknora"]["headers"]["Authorization"] == "Bearer secret-token"

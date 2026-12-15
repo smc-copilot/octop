@@ -311,6 +311,14 @@ class ConnectorService:
         merged = merge_preserved_oauth(servers, existing)
         return self._save_custom_servers(user_id, merged)
 
+    def upsert_custom_server(
+        self, user_id: int, server_name: str, spec: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Insert or replace one custom MCP server; leave the rest of the map intact."""
+        servers = dict(self.get_custom_servers(user_id))
+        servers[server_name] = spec
+        return self.put_custom_servers(user_id, servers)
+
     def _save_custom_servers(self, user_id: int, servers: dict[str, Any]) -> dict[str, Any]:
         normalized = validate_servers_map(
             servers,

@@ -1,0 +1,272 @@
+{
+  "info": {
+    "_postman_id": "octop-custom-mcp-upsert",
+    "name": "Octop — Custom MCP upsert",
+    "description": "管理员代用户登记/更新一条 Streamable HTTP 自定义 MCP。\n\n文档：`docs/integrations/custom-mcp-upsert-api.md`\n\n1. 配置集合变量 `baseUrl`、`adminUsername`、`adminPassword`、`targetUsername`、`serverName`。\n2. 先执行 **Auth → Login**，会自动写入 `accessToken`。\n3. 再执行 **Custom MCP → Upsert server**。\n4. 可选 **GET custom MCP**（员工 token 或管理员自查）。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8093"
+    },
+    {
+      "key": "adminUsername",
+      "value": "admin"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "targetUsername",
+      "value": "10086",
+      "description": "工号 / Octop username（as_username，不区分大小写）"
+    },
+    {
+      "key": "serverName",
+      "value": "knowledge-base",
+      "description": "路径中的 server_name，[A-Za-z0-9_-]+"
+    },
+    {
+      "key": "mcpUrl",
+      "value": "https://mcp.vendor.com/mcp/sess_abc123"
+    },
+    {
+      "key": "mcpToken",
+      "value": "mcp-access-token-from-vendor"
+    },
+    {
+      "key": "mcpDisplayName",
+      "value": "企业知识库"
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.access_token) {",
+                  "  pm.collectionVariables.set('accessToken', json.access_token);",
+                  "  pm.test('Saved accessToken', () => pm.expect(json.access_token).to.be.a('string'));",
+                  "} else {",
+                  "  pm.test('access_token present', () => { throw new Error(JSON.stringify(json)); });",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{adminUsername}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "获取管理员 JWT，写入集合变量 accessToken。"
+          },
+          "response": []
+        },
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/health",
+            "description": "无需鉴权。"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Custom MCP",
+      "item": [
+        {
+          "name": "Upsert server (as_username)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{mcpUrl}}\",\n  \"token\": \"{{mcpToken}}\",\n  \"display_name\": \"{{mcpDisplayName}}\",\n  \"enabled\": true\n}"
+            },
+            "url": "{{baseUrl}}/api/connectors/custom-mcp/servers/{{serverName}}?as_username={{targetUsername}}",
+            "description": "推荐：代目标用户 upsert 一条 MCP，不替换该用户其它 server。"
+          },
+          "response": []
+        },
+        {
+          "name": "Upsert server (minimal body)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{mcpUrl}}\",\n  \"token\": \"{{mcpToken}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/connectors/custom-mcp/servers/{{serverName}}?as_username={{targetUsername}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Upsert server (headers only)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{mcpUrl}}\",\n  \"headers\": {\n    \"Authorization\": \"Bearer {{mcpToken}}\",\n    \"X-Tenant-Id\": \"tenant-42\"\n  },\n  \"display_name\": \"{{mcpDisplayName}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/connectors/custom-mcp/servers/{{serverName}}?as_username={{targetUsername}}"
+          },
+          "response": []
+        },
+        {
+          "name": "GET custom MCP (current user)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/connectors/custom-mcp",
+            "description": "验收：代开通后请换**目标员工** token 调用；管理员列表里不应出现代开条目。"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Negative samples",
+      "item": [
+        {
+          "name": "Upsert — both as_user and as_username (400)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{mcpUrl}}\",\n  \"token\": \"{{mcpToken}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/connectors/custom-mcp/servers/{{serverName}}?as_user=1&as_username={{targetUsername}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Upsert — missing token and headers (400)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{mcpUrl}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/connectors/custom-mcp/servers/{{serverName}}?as_username={{targetUsername}}"
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

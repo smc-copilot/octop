@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, model_validator
 
+from octop.api.common.admin_acting import resolve_admin_target_user
 from octop.api.common.public_base import resolve_public_base
 from octop.api.deps import current_user, get_server, require_permission
 from octop.i18n import tr
@@ -185,6 +186,20 @@ class CustomMcpServerPatchBody(BaseModel):
         if self.enabled is None and self.default_open is None and self.shared is None:
             raise ValueError("provide enabled, default_open and/or shared")
         return self
+
+
+class CustomMcpServerUpsertBody(BaseModel):
+    """One Streamable HTTP custom MCP server (portal / admin as_user)."""
+
+    url: str = Field(min_length=1, description="Streamable HTTP MCP URL")
+    token: str | None = Field(default=None, description="Stored as Authorization: Bearer")
+    headers: dict[str, str] | None = None
+    display_name: str | None = Field(default=None, max_length=64)
+    enabled: bool | None = None
+    transport: str | None = Field(
+        default=None,
+        description="Must be streamable_http when set; stdio is not accepted",
+    )
 
 
 class CustomMcpTestBody(BaseModel):
@@ -614,6 +629,53 @@ def _raise_name_taken(name: str) -> None:
     )
 
 
+def _upsert_custom_mcp_spec(body: CustomMcpServerUpsertBody) -> dict[str, Any]:
+    transport = (body.transport or "streamable_http").strip() or "streamable_http"
+    if transport == "http":
+        transport = "streamable_http"
+    if transport != "streamable_http":
+        raise OctopError(
+            ErrorCode.CONNECTOR_INVALID_CREDENTIALS,
+            "transport must be streamable_http",
+        )
+    token = (body.token or "").strip()
+    headers = {str(k): str(v) for k, v in dict(body.headers or {}).items()}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if not headers:
+        raise OctopError(
+            ErrorCode.CONNECTOR_INVALID_CREDENTIALS,
+            "provide token or headers",
+        )
+    spec: dict[str, Any] = {
+        "transport": transport,
+        "url": body.url.strip(),
+        "headers": headers,
+        "enabled": True if body.enabled is None else body.enabled,
+    }
+    display_name = (body.display_name or "").strip()
+    if display_name:
+        spec["display_name"] = display_name
+    return spec
+
+
+def _redact_custom_mcp_api_servers(servers: dict[str, Any]) -> dict[str, Any]:
+    out = redact_servers_for_api(servers)
+    for spec in out.values():
+        if not isinstance(spec, dict):
+            continue
+        headers = spec.get("headers")
+        if not isinstance(headers, dict):
+            continue
+        redacted = dict(headers)
+        auth = redacted.get("Authorization")
+        if isinstance(auth, str) and auth.strip():
+            scheme, sep, rest = auth.partition(" ")
+            redacted["Authorization"] = f"{scheme} ***" if sep and rest else "***"
+        spec["headers"] = redacted
+    return out
+
+
 def _custom_name_exists(svc: ConnectorService, user_id: int, name: str) -> bool:
     return any(
         item["display_name"] == name
@@ -770,6 +832,51 @@ async def patch_custom_mcp_server(
         raise OctopError(ErrorCode.CONNECTOR_INVALID_CREDENTIALS, str(exc)) from exc
     _schedule_connector_reload(server, user.id, all_users=body.shared is not None)
     return {"servers": redact_servers_for_api(servers)}
+
+
+@router.put(
+    "/connectors/custom-mcp/servers/{server_name}",
+    summary="Upsert one custom MCP server",
+    description=(
+        "Insert or replace one Streamable HTTP server without replacing the rest of the map. "
+        "Admins pass as_username (login name / employee id) or as_user to write onto another user."
+    ),
+)
+async def upsert_custom_mcp_server(
+    server_name: str,
+    body: CustomMcpServerUpsertBody,
+    as_user: int | None = Query(
+        default=None,
+        description="Admin: Octop users.id. Prefer as_username for external integrators.",
+    ),
+    as_username: str | None = Query(
+        default=None,
+        description="Admin: Octop username (shared employee id across systems).",
+    ),
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    """Insert or replace one Streamable HTTP custom MCP without replacing the rest of the map."""
+    # @lat: [[decisions#Admin as_user custom MCP upsert]]
+    target = resolve_admin_target_user(
+        user, server, as_user=as_user, as_username=as_username
+    )
+    spec = _upsert_custom_mcp_spec(body)
+    svc = _connector_service(server)
+    try:
+        servers = svc.upsert_custom_server(target.id, server_name, spec)
+    except ConnectorNameTakenError as exc:
+        _raise_name_taken(str(exc))
+    except ValueError as exc:
+        raise OctopError(ErrorCode.CONNECTOR_INVALID_CREDENTIALS, str(exc)) from exc
+    server.services.audit_repo.write(
+        actor=user.username,
+        action="connector.custom_mcp.upsert",
+        target=server_name,
+        payload=str(target.id),
+    )
+    _schedule_connector_reload(server, target.id)
+    return {"servers": _redact_custom_mcp_api_servers(servers)}
 
 
 @router.post("/connectors/custom-mcp/test", summary="Probe a custom MCP server")

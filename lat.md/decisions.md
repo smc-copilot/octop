@@ -51,3 +51,9 @@ Some commands stay in gateway handlers; others delegate to harness runtime slash
 `POST /api/experts/published/{id}/install` accepts optional query `as_user` so an admin can install for another user without a new route or owner transfer.
 
 Bearer token user is always the **actor**; resolved `as_user` is the **target**. Non-admins may only target themselves. Target resolution uses [[src/octop/infra/users/manager.py#UserManager#get_by_id]]. Backend, KB/MCP, composer, and [[src/octop/infra/agents/experts/published_creation.py#install_published_expert]] all receive the target so `AgentCreateSpec.user_id` equals that user — never the actor when they differ. See [[src/octop/api/routers/experts.py#install_published_expert]].
+
+## Admin as_user custom MCP upsert
+
+Enterprise portals upsert one Streamable HTTP custom MCP per employee via admin JWT and `as_username` (employee id) or `as_user` (numeric id).
+
+Do not use catalog `kind=weknora` or whole-map `PUT /connectors/custom-mcp` on the portal path. Remote MCP tool scope stays on the server (e.g. WeKnora). Contract: `enterprise/octop-ui/MCP-PROVISION.md`. Route: [[src/octop/api/routers/connectors.py#upsert_custom_mcp_server]]; domain: [[src/octop/infra/connectors/service.py#ConnectorService#upsert_custom_server]]. Acting user resolution: [[src/octop/api/common/admin_acting.py#resolve_admin_target_user]]. See [[domain#Connectors]].

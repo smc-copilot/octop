@@ -761,25 +761,22 @@ async def install_published_expert(
     expert_id: str,
     body: InstallPublishedExpertBody,
     as_user: int | None = None,
+    as_username: str | None = None,
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     """Create a private agent and seed it from the immutable published snapshot.
 
-    Optional ``as_user`` lets an admin install the expert for another Octop user;
-    ownership and resource checks then use that target user, not the actor.
+    Optional ``as_user`` / ``as_username`` lets an admin install for another user.
     """
     # @lat: [[decisions#Published expert as_user install]]
+    from octop.api.common.admin_acting import resolve_admin_target_user  # noqa: PLC0415
+
     assert server.app_runtime is not None
     assert server.services is not None
-    target_user = user
-    if as_user is not None and as_user != user.id:
-        if not user.is_admin:
-            raise OctopError(ErrorCode.FORBIDDEN, "as_user requires admin")
-        resolved = server.user_manager.get_by_id(as_user)
-        if resolved is None:
-            raise OctopError(ErrorCode.NOT_FOUND, f"user {as_user} not found")
-        target_user = resolved
+    target_user = resolve_admin_target_user(
+        user, server, as_user=as_user, as_username=as_username
+    )
     assert_user_backend_root_dirs(
         target_user,
         body.backend,

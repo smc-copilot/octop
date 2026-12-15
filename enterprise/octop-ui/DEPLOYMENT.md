@@ -4,6 +4,8 @@
 
 **不要**再部署交付包里的 **`weknora-web-gateway/`**（Nginx 注入 `entry.js` / 自动跳 Casdoor 脚本）。现标准：Dashboard 源码 + `enterprise-ui/config.json` + 管理端 OIDC。
 
+侧栏 iframe「知识库」与 **Agent 勾选 MCP 搜库** 不是同一通道。后者（管理员 `as_user` 登记自定义 MCP）见 **[MCP-PROVISION.md](./MCP-PROVISION.md)**；本手册不覆盖开通调用细节。
+
 ---
 
 ## 1. 上线前要齐的件

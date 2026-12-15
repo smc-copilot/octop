@@ -57,6 +57,12 @@ def test_get_by_username(repo: UserRepo):
     assert repo.get_by_username("nobody") is None
 
 
+def test_list_by_username_case_insensitive(repo: UserRepo):
+    repo.create(username="E10001", password_hash="h", role="user")
+    assert [r.username for r in repo.list_by_username_case_insensitive("e10001")] == ["E10001"]
+    assert repo.list_by_username_case_insensitive("missing") == []
+
+
 def test_unique_username(repo: UserRepo):
     repo.create(username="a", password_hash="h", role="user")
     with pytest.raises(sqlite3.IntegrityError):
