@@ -7,7 +7,6 @@ import {
   SlidersHorizontal,
   Waypoints,
   Link2,
-  ChartNetwork,
   Cpu,
   Users as UsersIcon,
   Activity,
