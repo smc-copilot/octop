@@ -22,7 +22,7 @@
 | 位置 | 行为 |
 |---|---|
 | `dashboard/src/enterpriseUi/` | 用现有 `publicUrl()` 读取配置；`cache: "no-store"`；失败只关知识库入口 |
-| `dashboard/src/layouts/sidebarNav.tsx`、`Sidebar.tsx` | 有效配置 AND `navAllowed(..., "knowledge-bases")` 才进入候选目录 |
+| `dashboard/src/layouts/sidebarNav.tsx`、`Sidebar.tsx` | 有效配置 AND `navAllowed(..., "knowledge-bases")` 才进入候选目录（权限见 [DEPLOYMENT.md §5](./DEPLOYMENT.md#5-知识库权限上线易忘)：模板管新建、存量改库） |
 | `dashboard/src/routes/index.tsx` | 保留 `/knowledge-bases` 与 `RequirePermission`；有配置渲染 iframe，无配置走原「页面不存在」；全内容区布局 |
 | `dashboard/src/pages/WeKnoraEmbed/` | 加载提示、重新加载、新标签页；不转发 `?kb=&doc=` |
 | `dashboard/src/pages/KnowledgeBases/` | 原生页面与 API **保留在源码中**，本分支路由不再挂载它 |

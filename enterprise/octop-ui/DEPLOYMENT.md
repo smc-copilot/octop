@@ -77,7 +77,38 @@ python3 enterprise/octop-ui/publish_config.py \
 
 ---
 
-## 5. 员工入口 Nginx
+## 5. 知识库权限（上线易忘）
+
+除 §4 的 `weknoraEmbedUrl` 外，侧栏还要求用户持有 **`knowledge_bases` 或 `knowledge_settings`**（`role=admin` 除外）。登录与接口鉴权**只读**表 **`users.permissions`**；**角色管理**里的模板**不会**在运行时自动合并，改模板也**不会**静默更新老用户。
+
+### 5.1 角色模板 → 仅针对以后新建的用户
+
+1. 在 **角色管理** 中维护员工默认角色（多为内置 **`user`**，或门户建户引用的自定义角色），勾选 **`knowledge_bases`**（需要改嵌入相关设置时再勾 **`knowledge_settings`**）。
+2. 模板只在 **建户 / 换角色且未单独改权限勾选 / 邀请注册** 时，把权限**拷贝**进 `users.permissions`。
+3. **以后**通过门户或 `POST /api/users` 开户、且请求里**未**单独传 `permissions` 时，新员工会自带知识库权限。
+
+改角色模板**不能**替存量用户开通知识库。
+
+### 5.2 存量（历史）用户 → 改数据库
+
+1. 已在实例库中的用户，须在 **`users.permissions`** 上开通（例如在 JSON 数组中追加 **`knowledge_bases`**）；**不要**指望只改角色模板或让用户重新登录 Casdoor。
+2. **推荐**：在该实例 **PostgreSQL** 上执行**一次性**批量更新（先在克隆库验证；排除 `role=admin` 与已 `disabled` 用户；注意 permissions 为 JSON，追加时去重）。
+3. **若直接改库**：执行后 **重启该实例 Octop**（示例：`systemctl --user restart octop.service`），进程内存中的用户权限才会与库一致；员工 **刷新页面** 后见菜单。
+4. **若走管理端用户管理**逐个勾选：走 API 会同时更新内存，**不必**重启，但不适合几百人。
+5. **不要**用「全员批量换角色」代替加权限——保存时可能用模板**覆盖**该用户原有权限差异。
+
+### 5.3 生效方式对照
+
+| 改法 | 数据库 | 进程内存 | 员工侧 |
+|------|--------|----------|--------|
+| 管理端 → 用户 → 权限 | 立即 | 立即 | 刷新页面 |
+| SQL 改 `users.permissions` | 立即 | 仍为旧值 | 重启 Octop 后刷新 |
+
+用户批量接口（启用/禁用/配额等）**不含**改权限。
+
+---
+
+## 6. 员工入口 Nginx
 
 - **仅反向代理**到该中心 Octop 监听端口（示例：`8091 → 127.0.0.1:18088`）。
 - **不要** include 旧网关的 `sub_filter`、`gateway-params.js`、`octop-casdoor-auto-login.js`、`/_weknora/*.js`。
@@ -85,43 +116,47 @@ python3 enterprise/octop-ui/publish_config.py \
 
 ---
 
-## 6. 推荐上线顺序
+## 7. 推荐上线顺序
 
 1. 部署 Octop 构建并确认健康检查、`/api/auth/oauth/status` 中 OIDC 已启用。
 2. 配置 Casdoor Octop 应用。
 3. 验证 `/login` 自动进 Casdoor；`/login?local=1` 有本地表单。
 4. publish **`weknoraEmbedUrl: null`**，确认原功能不受影响、知识库入口隐藏。
-5. 配置 WeKnora + Casdoor 自动登录；填写 `OCTOP_WEKNORA_EMBED_URL` 为 `oidc/start`；publish。
-6. 已登录 Octop 的用户打开 **知识库**，iframe 内为 WeKnora 业务页（非 WeKnora 独立登录表单）。
-7. 记录实例 `ui.env` 路径、dashboard 目录、员工 URL、Casdoor 应用名（便于值班）。
+5. **角色管理**：员工默认角色模板勾选 **`knowledge_bases`**（§5.1，管**以后**新建用户）。
+6. **存量用户**：按 §5.2 在实例库批量追加 **`knowledge_bases`**，**重启 Octop**（或管理端逐个改）。
+7. 配置 WeKnora + Casdoor 自动登录；填写 `OCTOP_WEKNORA_EMBED_URL` 为 `oidc/start`；publish。
+8. 已登录 Octop 的用户打开 **知识库**，iframe 内为 WeKnora 业务页（非 WeKnora 独立登录表单）。
+9. 记录实例 `ui.env` 路径、dashboard 目录、员工 URL、Casdoor 应用名（便于值班）。
 
 ---
 
-## 7. 上线验收总表
+## 8. 上线验收总表
 
 | # | 检查项 | 通过标准 |
 |---|--------|----------|
 | 1 | Octop OIDC | `/login` 自动进 Casdoor 并能登录 |
 | 2 | 登录页 | `/login?local=1` 有本地表单 |
 | 3 | config.json | 与 `ui.env` 一致，员工入口可 GET |
-| 4 | 知识库菜单 | 有权限用户见菜单；无配置时隐藏 |
+| 4 | 知识库菜单 | `weknoraEmbedUrl` 有效且用户 `permissions` 含 `knowledge_bases` 或 `knowledge_settings`（见 §5）；无配置时隐藏 |
 | 5 | iframe | 已登录 Octop 后打开知识库，WeKnora 已登录态 |
 | 6 | 新标签 | 工具条「新标签页打开」可单独打开同一 WeKnora 地址 |
 
 ---
 
-## 8. 常见上线问题
+## 9. 常见上线问题
 
 | 现象 | 优先查 |
 |------|--------|
 | `/login` 不自动跳 Casdoor | 管理端 OIDC 是否启用；前端是否为本分支构建 |
 | `config.json` 403 | publish 文件权限须 **0644**（见 RUNBOOK） |
+| 有 embed 配置但无「知识库」菜单 | §5：用户行 `permissions` 是否含 `knowledge_bases`/`knowledge_settings`；SQL 改库后是否重启 Octop |
+| 改了角色模板老用户仍无菜单 | 正常；存量须 §5.2 改库，模板只影响新建/换角色拷贝 |
 | iframe 一直 WeKnora 登录页 | `weknoraEmbedUrl` 是否 `oidc/start`；Casdoor 自动登录；是否已有 Casdoor 会话 |
 | iframe 空白 | 混合内容（HTTPS Octop + HTTP WeKnora）、`frame-ancestors`、浏览器第三方 Cookie |
 
 ---
 
-## 9. 延伸阅读（非本文件职责）
+## 10. 延伸阅读（非本文件职责）
 
 | 文档 | 用途 |
 |------|------|

@@ -57,6 +57,8 @@
 
 发布失败时以员工入口刷新后的实际行为为准。工具在无法核实时把 `verify.status` 标为 `unknown`，不可把失败的撤销报成已关闭。
 
+**知识库权限（与 publish 无关，易忘）**：完整说明见 **[DEPLOYMENT.md §5](./DEPLOYMENT.md#5-知识库权限上线易忘)**。摘要：**角色模板**只影响**以后新建**（及换角色时拷贝）的用户；**历史存量**须在实例库 **`users.permissions`** 批量追加 `knowledge_bases`（必要时 `knowledge_settings`），**直接改库后重启 Octop**，员工刷新。勿以为只改角色管理或只 publish 就能给几百老用户开菜单。
+
 ---
 
 ## 2. 日常改址（只改 JSON）
