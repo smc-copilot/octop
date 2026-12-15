@@ -135,3 +135,6 @@ lat.md/.cache/
 
 #只用于本地参考用的示例
 example/
+
+# Cursor agent local ops scratch (SSH/180 helpers; may contain secrets — never commit)
+.cursor/_*

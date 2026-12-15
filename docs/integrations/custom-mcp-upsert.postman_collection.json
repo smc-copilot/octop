@@ -8,7 +8,8 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://127.0.0.1:8093"
+      "value": "http://127.0.0.1:8093",
+      "description": "Octop 入口根地址，勿以 / 结尾（否则会变成 //api/... 并返回 405）"
     },
     {
       "key": "adminUsername",
@@ -43,6 +44,19 @@
     {
       "key": "mcpDisplayName",
       "value": "企业知识库"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const raw = pm.collectionVariables.get('baseUrl') || '';",
+          "const trimmed = raw.replace(/\\/+$/, '');",
+          "if (trimmed !== raw) { pm.collectionVariables.set('baseUrl', trimmed); }"
+        ]
+      }
     }
   ],
   "item": [

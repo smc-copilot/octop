@@ -2,7 +2,7 @@
 
 面向外部系统的 HTTP 接口：在 **不替换该用户全部 MCP 配置** 的前提下，为指定 Octop 用户 **新增或更新一条** Streamable HTTP 自定义 MCP 连接。
 
-**Base URL**：由部署方提供，下文记为 `{base}`（例如 `https://octop.example.com`）。路径均相对于 `{base}`，且以 `/api` 为前缀。
+**Base URL**：由部署方提供，下文记为 `{base}`（例如 `https://octop.example.com`）。**不要**在 `{base}` 末尾加 `/`（Postman 里 `{{baseUrl}}/api/...` 会变成 `//api/...`，180 上对登录会返回 `405 Method Not Allowed`）。路径均相对于 `{base}`，且以 `/api` 为前缀。
 
 ---
 
