@@ -1,3 +1,4 @@
+import { memoryPaths } from "../routes/memoryPaths";
 import type { ReactNode } from "react";
 import {
   Monitor,
@@ -6,7 +7,7 @@ import {
   SlidersHorizontal,
   Waypoints,
   Link2,
-  Database,
+  ChartNetwork,
   Cpu,
   Users as UsersIcon,
   Activity,
@@ -36,6 +37,7 @@ const PERSONALIZATION_NAV_TABS = [
   { key: "agent_plugins", path: "/personalization/plugins" },
   { key: "mbti", path: "/personalization/mbti" },
   { key: "memory", path: "/personalization/memory" },
+  { key: "memory_defaults", path: memoryPaths.global },
 ] as const;
 
 function personalizationNavPath(user: OctopUser | null): string {
@@ -72,8 +74,8 @@ export const SIDEBAR_NAV_KEYS = [
   "personalization",
   "channels",
   "connectors",
-  "skill-packages",
   "knowledge-bases",
+  "skill-packages",
   "bridge",
   "workbench",
   "remote-desktop",
@@ -126,8 +128,8 @@ export const SIDEBAR_GROUPED_NAV_KEYS = [
   "personalization",
   "channels",
   "connectors",
-  "skill-packages",
   "knowledge-bases",
+  "skill-packages",
   "bridge",
   "workbench",
   "remote-desktop",
@@ -208,6 +210,14 @@ export function buildNavSections(
       path: "/connectors",
       icon: <Link2 size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.connectors",
+    });
+  }
+  if (navAllowed(user, "knowledge-bases")) {
+    settingsItems.push({
+      key: "knowledge-bases",
+      path: "/knowledge-bases",
+      icon: <ChartNetwork size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.knowledgeBases",
     });
   }
   if (navAllowed(user, "skill-packages")) {

@@ -87,4 +87,18 @@ describe("sidebarNav", () => {
     ).flatMap((section) => section.items.map((item) => item.key));
     expect(hiddenForNoPerm).not.toContain("knowledge-bases");
   });
+
+  it("opens Memory through Personalization for users with memory access", () => {
+    const user = {
+      ...adminUser,
+      role: "user" as const,
+      permissions: ["memory"],
+    };
+    const items = buildNavSections(user).flatMap((section) => section.items);
+
+    expect(items.map(({ key, path }) => [key, path])).toEqual([
+      ["chat", "/chat"],
+      ["personalization", "/personalization/memory"],
+    ]);
+  });
 });
