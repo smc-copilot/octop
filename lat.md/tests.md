@@ -8,6 +8,10 @@ Market catalog policy specs were removed with the `cursor/market-policy-1102` re
 
 First OIDC bind matches `preferred_username` to a pre-created user and leaves that user's `display_name` unchanged even when the IdP sends a `name` claim.
 
+## OIDC UserInfo HTTP error still completes login
+
+When Casdoor UserInfo returns HTTP 400, the OIDC callback must fall through to get-user and finish login instead of raising INTERNAL_ERROR.
+
 ## Admin as_user custom MCP upsert
 
 Admin JWT plus `as_user` upserts one Streamable HTTP custom MCP onto the target user without replacing that user's other servers or writing the connector onto the admin.

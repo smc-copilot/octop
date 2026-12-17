@@ -45,7 +45,7 @@
 | `src/octop/infra/db/repos/users.py` | （可选）小查询 | 按 username 查找「可 OIDC 认领」用户（无密码、未禁用、尚无 oidc identity）；**不改表结构** |
 | `src/octop/infra/errors.py` | `ErrorCode` | 新增「未预建 / 不可认领」码（名称实现时定，如 `SSO_USER_NOT_PROVISIONED`） |
 | `src/octop/i18n/en.json`、`zh.json` | `errors.*` | 上述错误码用户可见文案 |
-| `src/octop/infra/auth/sso/service.py` | `_exchange_claims` | 无 `preferred_username` 时先 UserInfo；仍无则 Casdoor `GET /api/get-user?userId={sub}` 取 `data.name`（应用凭据，不猜 token 里的 `name`） |
+| `src/octop/infra/auth/sso/service.py` | `_merge_userinfo_preferred_username`、`_merge_casdoor_preferred_username_from_get_user`（`_exchange_claims` 调用） | 无 `preferred_username` 时先 UserInfo；仍无则 Casdoor `GET /api/get-user?userId={sub}` 取 `data.name`（应用凭据，不猜 token 里的 `name`）。UserInfo **HTTP 4xx / 网络错误必须吞掉**再走 get-user。两处 HTTP 客户端形参必须叫 **`client`**，**禁止** `httpx`：参数会盖掉 `import httpx`，`except (httpx.HTTPError, ValueError)` 变成 `AttributeError: 'Client' object has no attribute 'HTTPError'`，回调 500 `INTERNAL_ERROR`。这是源码定制，合上游后若参数名被改回去必须再改回来 |
 | `tests/` | 集成或单元 | 至少：禁止 JIT、首登绑 sub、未预建失败、重复 OIDC 登录 |
 
 **明确不纳入本定制的路径（合并时勿误伤）：**
@@ -61,7 +61,7 @@
 
 ## 4. 认领规则（实现契约）
 
-1. 从 OIDC claims 读取 **`preferred_username`**（字符串、trim）。ID Token 没有时先 **UserInfo** 同一字段；仍无且 Issuer 为 Casdoor 时，用 Octop 已配置的 **client_id + secret** 调 **`GET {issuer}/api/get-user?userId={sub}`**，将响应 **`data.name`** 写入 `preferred_username` 再认领（`sub`→工号以该 API 为准，非 ID Token 内字段猜测）。仍为空则 **失败**。不读 email local-part。
+1. 从 OIDC claims 读取 **`preferred_username`**（字符串、trim）。ID Token 没有时先 **UserInfo** 同一字段。Casdoor `/api/userinfo` 对 Octop 带的 Bearer access_token **经常 HTTP 400**，属预期，**不是 HTTPS 不可用**；必须当失败吞掉，不得让回调变成 `INTERNAL_ERROR`。仍无且 Issuer 为 Casdoor 时，用 Octop 已配置的 **client_id + secret** 调 **`GET {issuer}/api/get-user?userId={sub}`**，将响应 **`data.name`** 写入 `preferred_username` 再认领（`sub`→工号以该 API 为准，非 ID Token 内字段猜测）。仍为空则 **失败**。不读 email local-part。
 2. 规范化：与门户建户一致（建议 **小写**、与 `POST /api/users` 的 `username` 同一规则）。
 3. 在本地用户表中查找 **恰好一个** 候选：
    - `password_hash` 为空（含门户 `directory=true` 预建户）；
@@ -106,9 +106,10 @@
 
 - [ ] 打开 `resolve_or_create_sso_user`，确认 **无** 对未认领用户调用 `user_repo.create` + `user.sso_create` 的路径。
 - [ ] 确认认领逻辑仅作用于 **oidc** 回调使用的 provider（勿改其他 `kind`）。
-- [ ] 跑 `uv run pytest tests/...` 中 §3 所列企业 OIDC 测试。
+- [ ] `service.py` 两处 merge 函数：形参是 `client: httpx.Client`，`except (httpx.HTTPError, ValueError)` 用的是 **模块**；不得再出现 `httpx: httpx.Client`。
+- [ ] 跑 `uv run pytest tests/unit/auth/test_sso_service.py`（含 `test_callback_userinfo_http_error_falls_back_to_casdoor_get_user`）及 §3 其它企业 OIDC 测试。
 - [ ] [CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md) 中 OIDC 行与本文一致。
-- [ ] 按 [DEPLOYMENT.md](./DEPLOYMENT.md) §2 验收：未预建 Casdoor 用户登录 **失败**；预建后首登 **成功**且审计无 `user.sso_create`。
+- [ ] 按 [DEPLOYMENT.md](./DEPLOYMENT.md) §2 验收：未预建 Casdoor 用户登录 **失败**；预建后首登 **成功**且审计无 `user.sso_create`；UserInfo 400 时预建用户仍能登录，页面无 `INTERNAL_ERROR`。
 
 上游若重构 SSO（多 identity、回调拆分），优先把 **「禁 JIT + 认领」** 行为迁回 `UserManager` 同一入口，避免在 `dashboard` 或新文件复制第二套逻辑。
 
@@ -121,6 +122,7 @@
 3. 无预建用户，Casdoor 登录 → 失败，界面/错误码可辨识。
 4. 再次用同一 sub 登录 → 成功（走 `get_by_sso`）。
 5. 预建用户已有 Octop `display_name`（或为空）时，Casdoor token 带 `name` 登录后 **显示名仍是 Octop 原值**。
+6. Casdoor UserInfo 返回 HTTP 400 时，预建用户仍完成登录（走 get-user）；浏览器不得出现 `INTERNAL_ERROR`。
 
 ---
 
@@ -130,3 +132,4 @@
 |------|------|
 | 2026-12-14 | 定稿：全 Octop、禁 OIDC JIT、首登认领；门户不 bind API；替代 CUSTOMIZATIONS 中「已还原 / 由 NocoBase 初始化 OIDC」表述 |
 | 2026-12-14 | OIDC 登录不覆盖 Octop `display_name` / `username` |
+| 2026-12-17 | UserInfo HTTP 错误必须吞掉并走 get-user；HTTP 客户端形参改名为 `client`，禁止 `httpx` 遮蔽模块（否则登录 500）。**不是**产品不支持 HTTPS |

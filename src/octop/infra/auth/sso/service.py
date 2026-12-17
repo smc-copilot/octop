@@ -461,10 +461,10 @@ class SsoService:
                 httpx=client,
             )
             claims = self._merge_userinfo_preferred_username(
-                claims, token=token, discovery=discovery, httpx=client
+                claims, token=token, discovery=discovery, client=client
             )
             return self._merge_casdoor_preferred_username_from_get_user(
-                claims, provider=provider, httpx=client
+                claims, provider=provider, client=client
             )
 
     @staticmethod
@@ -473,7 +473,7 @@ class SsoService:
         *,
         token: Mapping[str, Any],
         discovery: Mapping[str, object],
-        httpx: httpx.Client,
+        client: httpx.Client,
     ) -> dict[str, Any]:
         """Fill ``preferred_username`` from UserInfo when the ID token omits it.
 
@@ -490,7 +490,7 @@ class SsoService:
         if not isinstance(userinfo_endpoint, str) or not userinfo_endpoint:
             return claims
         try:
-            response = httpx.get(
+            response = client.get(
                 userinfo_endpoint,
                 headers={"Authorization": f"Bearer {access_token}"},
             )
@@ -513,7 +513,7 @@ class SsoService:
         claims: dict[str, Any],
         *,
         provider: SsoProviderRow,
-        httpx: httpx.Client,
+        client: httpx.Client,
     ) -> dict[str, Any]:
         """Resolve Casdoor login ``name`` via ``/api/get-user`` when OIDC omits preferred_username."""
         existing = claims.get("preferred_username")
@@ -529,7 +529,7 @@ class SsoService:
             return claims
         try:
             secret = decrypt_secret(self._services.secret_repo, provider.client_secret_enc)
-            response = httpx.get(
+            response = client.get(
                 f"{issuer}/api/get-user",
                 params={"userId": subject.strip()},
                 headers={"Authorization": f"Bearer {provider.client_id} {secret}"},

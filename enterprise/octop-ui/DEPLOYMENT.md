@@ -43,8 +43,8 @@ Octop **不向 iframe 传 JWT**。WeKnora 会话靠：**同一 Casdoor 会话** 
 |----|------|
 | WeKnora 应用 | Casdoor 上开启自动登录；回调 URL 与 WeKnora 部署一致 |
 | 嵌入 URL | `OCTOP_WEKNORA_EMBED_URL` 填 **`https://<weknora>/api/v1/auth/oidc/start`**（路径与现网一致，须员工浏览器可访问） |
-| 嵌入安全 | Octop 为 HTTPS 时，WeKnora 嵌入地址也须 HTTPS；检查 `frame-ancestors` / `frame-src`、Cookie `SameSite` |
-| 反例 | `X-Frame-Options: SAMEORIGIN` 或缺少 `frame-ancestors` 会导致 iframe 白屏或一直登录页 |
+| 嵌入安全 | Octop **必须 HTTPS**（与 Casdoor / WeKnora 同站，如 `*.superic.com`）；WeKnora 嵌入地址也须 HTTPS；检查 `frame-ancestors` / `frame-src`、Cookie `SameSite` |
+| 反例 | `X-Frame-Options: SAMEORIGIN` 或缺少 `frame-ancestors` 会导致 iframe 白屏或一直登录页。**HTTP Octop + HTTPS Casdoor** 时 iframe 卡在 Casdoor authorize（schemeful same-site，cookie 不进 iframe），**不是**产品不能用 HTTPS |
 
 ---
 
@@ -154,6 +154,8 @@ python3 enterprise/octop-ui/publish_config.py \
 | 有 embed 配置但无「知识库」菜单 | §5：用户行 `permissions` 是否含 `knowledge_bases`/`knowledge_settings`；SQL 改库后是否重启 Octop |
 | 改了角色模板老用户仍无菜单 | 正常；存量须 §5.2 改库，模板只影响新建/换角色拷贝 |
 | iframe 一直 WeKnora 登录页 | `weknoraEmbedUrl` 是否 `oidc/start`；Casdoor 自动登录；是否已有 Casdoor 会话 |
+| iframe 卡在 Casdoor authorize | Octop 员工入口是否 **HTTPS**、是否与 Casdoor 同站；HTTP 父页不能当试点通过 |
+| Casdoor 回调后 `INTERNAL_ERROR` | 源码定制：`service.py` 客户端参数不得叫 `httpx`（见 [OIDC-CASDOOR.md](./OIDC-CASDOOR.md) §3）。合上游后若复发，先对这两处函数 |
 | iframe 空白 | 混合内容（HTTPS Octop + HTTP WeKnora）、`frame-ancestors`、浏览器第三方 Cookie |
 
 ---

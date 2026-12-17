@@ -11,6 +11,7 @@ Casdoor OIDC：**禁止 JIT 自动开户**，仅 **预建工号用户** 在 **�
 | 路径 | 定制内容 | 升级时注意 |
 |---|---|---|
 | `src/octop/infra/users/manager.py`（`resolve_or_create_sso_user`） | 禁 OIDC JIT；`preferred_username` 认领预建用户后 `upsert_sso_identity`；不把 Casdoor `name` 写入 Octop `display_name` | 合上游 SSO 时必读 [OIDC-CASDOOR.md](./OIDC-CASDOOR.md) §3、§7 |
+| `src/octop/infra/auth/sso/service.py`（`_merge_userinfo_preferred_username`、`_merge_casdoor_preferred_username_from_get_user`） | 无 `preferred_username` 时先 UserInfo，失败再 Casdoor `GET /api/get-user`。Casdoor UserInfo 常 HTTP 400，必须吞掉后继续。HTTP 客户端形参必须叫 **`client`**，**禁止**叫 `httpx`（会盖掉模块，`except httpx.HTTPError` 变成 AttributeError，登录变 `INTERNAL_ERROR`） | 合上游 SSO 时对照 [OIDC-CASDOOR.md](./OIDC-CASDOOR.md) §3、§7；必跑 `test_callback_userinfo_http_error_falls_back_to_casdoor_get_user`。上游若把参数改回 `httpx` 必须再改回来 |
 | `src/octop/infra/errors.py`、`src/octop/i18n/*.json` | OIDC 未预建等错误码与文案 | 与 dashboard `apiErrors` 无强制同步 |
 | `dashboard/src/enterpriseUi/` | 读 `enterprise-ui/config.json`，控制知识库入口 | 与上游路由、AuthGuard 冲突时优先保留本分支 iframe 行为 |
 | `dashboard/src/pages/WeKnoraEmbed/` | `/knowledge-bases` iframe 与工具条 | 同上 |
@@ -30,6 +31,7 @@ Casdoor OIDC：**禁止 JIT 自动开户**，仅 **预建工号用户** 在 **�
 | WeKnora 嵌入地址 | `/etc/smc/octop-ui/<实例>/ui.env` → `OCTOP_WEKNORA_EMBED_URL` | 试点用 `…/api/v1/auth/oidc/start`（正式 HTTPS）；`publish_config.py` 写入 Dashboard 静态目录 |
 | Casdoor | WeKnora 应用开启自动登录；与 Octop 同一 IdP | 不写进 Octop 仓库 |
 | Octop 登录自动跳 OIDC | 管理端启用 OpenID Connect 即可；无构建环境变量 | `/login?local=1` 保留本地表单 |
+| Octop 员工入口 URL | 必须 **HTTPS**，且与 Casdoor / WeKnora 同站（如 `*.superic.com`） | **不是产品不支持 HTTPS。** HTTP 父页 + HTTPS Casdoor 时 iframe 带不上 `casdoor_session_id`（schemeful same-site）。180 试点：`https://copilot.superic.com:8088`（证书与 nginx 在机上，不进本仓库） |
 | `dashboard/public/enterprise-ui/config.json` | 仓库内保持 `{"weknoraEmbedUrl":null}` | 仅发布产物；**勿提交**实例 URL |
 
 ## 升级后最小验收
@@ -38,3 +40,5 @@ Casdoor OIDC：**禁止 JIT 自动开户**，仅 **预建工号用户** 在 **�
 2. Octop Casdoor 登录 → 知识库 iframe 内 WeKnora 已登录（非 WeKnora `/login` 表单）。
 3. 管理端已启用 OIDC：未登录访问 `/login` 自动进 Casdoor；`/login?local=1` 仍显示本地表单。
 4. OIDC：预建用户首登成功、**无** `user.sso_create`；未预建用户 Casdoor 登录失败（见 [OIDC-CASDOOR.md](./OIDC-CASDOOR.md) §8）。
+5. Casdoor 授权回来后 Octop **不得** `INTERNAL_ERROR`（Casdoor UserInfo 400 也必须登录成功，走 get-user）。
+6. HTTPS Octop 打开知识库 iframe，WeKnora 已登录（HTTP 父页不能当通过标准）。
