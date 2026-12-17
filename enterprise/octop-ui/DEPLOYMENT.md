@@ -1,6 +1,6 @@
 # 企业试点上线手册（Casdoor 统一登录 + WeKnora 知识库菜单）
 
-面向**上线与现网运维**：按顺序核对环境、发布配置、验收。源码改了什么、合上游留痕见 **[CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md)**；路径 B 绑定与 publish 细节见 **[RUNBOOK.md](./RUNBOOK.md)**。现场更长说明与历史试点记录见交付包 **`octop-weknora-casdoor-entry-deployment/docs/部署报告-WeKnora嵌入.md`**（与本手册互补，不重复背调方案全文）。
+面向**上线与现网运维**：按顺序核对环境、发布配置、验收。源码改了什么、合上游留痕见 **[CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md)**；路径 B 绑定与 publish 细节见 **[RUNBOOK.md](./RUNBOOK.md)**。**99.180 上实际执行过的命令、HTTPS、git pull 重启、正式机照抄**见 **[180.md](./180.md)**（不要靠聊天记录）。现场更长说明与历史试点记录见交付包 **`octop-weknora-casdoor-entry-deployment/docs/部署报告-WeKnora嵌入.md`**（与本手册互补，不重复背调方案全文）。
 
 **不要**再部署交付包里的 **`weknora-web-gateway/`**（Nginx 注入 `entry.js` / 自动跳 Casdoor 脚本）。现标准：Dashboard 源码 + `enterprise-ui/config.json` + 管理端 OIDC。
 
@@ -120,6 +120,8 @@ python3 enterprise/octop-ui/publish_config.py \
 
 ## 7. 推荐上线顺序
 
+克隆机已跑通的步骤（nginx `:8088` TLS、env、`git pull`、重启等）以 **[180.md](./180.md)** 为准，正式机只换域名/库/证书。
+
 1. 部署 Octop 构建并确认健康检查、`/api/auth/oauth/status` 中 OIDC 已启用。
 2. 配置 Casdoor Octop 应用。
 3. 验证 `/login` 自动进 Casdoor；`/login?local=1` 有本地表单。
@@ -167,4 +169,5 @@ python3 enterprise/octop-ui/publish_config.py \
 | [RUNBOOK.md](./RUNBOOK.md) | systemd 绑定、试点核对、改址与回退 |
 | [README.md](./README.md) | `config.example.json` 契约、前端文件清单 |
 | [CUSTOMIZATIONS.md](./CUSTOMIZATIONS.md) | 定制源码列表、合上游 diff |
+| [180.md](./180.md) | 99.180 实操命令；正式上线照抄 |
 | `octop-weknora-casdoor-entry-deployment/docs/部署报告-WeKnora嵌入.md` | 完整部署报告、§5 现网 Nginx、历史试点数据 |
