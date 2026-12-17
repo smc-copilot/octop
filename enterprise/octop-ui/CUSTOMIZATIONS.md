@@ -1,6 +1,6 @@
 # 企业定制登记（路径 B · WeKnora）
 
-合入上游 Octop 新版本前，用本文件对照本分支相对上游的**源码改动**与**现场配置**。发布与回退步骤见 [RUNBOOK.md](./RUNBOOK.md)；功能说明见 [README.md](./README.md) 的「前端适配清单」。**99.180 实操与正式照抄**见 [180.md](./180.md)。
+合入上游 Octop 新版本前，用本文件对照本分支相对上游的**源码改动**与**现场配置**。发布与回退步骤见 [RUNBOOK.md](./RUNBOOK.md)；功能说明见 [README.md](./README.md) 的「前端适配清单」。**180（正式 clone）上 WeKnora + b12 怎么操作**见 [180.md](./180.md)。
 
 交付包中的试点记录与 Casdoor/WeKnora 登录验收见：`octop-weknora-casdoor-entry-deployment/docs/部署报告-WeKnora嵌入.md` §3.1（不在本仓库内）。
 
